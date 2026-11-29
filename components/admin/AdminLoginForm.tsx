@@ -65,104 +65,112 @@ export default function AdminLoginForm({
   };
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-[#070D0C] text-white flex items-center justify-center px-4 py-12">
-      {/* Subtle Ambient Emerald + Nusantara Gold Glow behind Login Card */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[420px] w-[520px] rounded-full bg-gradient-to-r from-[#063D36]/55 via-[#C8A15A]/22 to-[#063D36]/55 blur-[135px]"
-      />
-
-      <div className="relative z-10 w-full max-w-md rounded-2xl bg-[#0B1513]/92 backdrop-blur-xl border border-[#C8A15A]/24 shadow-[0_28px_70px_rgba(0,0,0,0.65)] p-7 sm:p-10">
-        <div className="flex flex-col items-center text-center mb-8">
-          <div className="mb-4 p-2.5 rounded-2xl bg-white/[0.04] border border-[#C8A15A]/25">
-            <Image
-              src="/images/logo/logo-10.png"
-              alt="Nusantara Indah Property"
-              width={56}
-              height={56}
-              className="rounded-xl"
-              priority
-            />
-          </div>
-          <span className="text-[11px] font-semibold tracking-[0.22em] text-[#C8A15A] uppercase mb-2">
-            Panel Admin
-          </span>
-          <h1 className="font-sans text-2xl sm:text-3xl font-bold tracking-tight text-white">
-            Masuk{" "}
-            <span className="font-normal italic text-[#C8A15A]">Dashboard</span>
-          </h1>
-          <p className="text-xs sm:text-sm text-white/60 mt-2 leading-relaxed">
-            Masuk menggunakan akun admin untuk mengelola properti, leads, dan
-            pengaturan website.
-          </p>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-5">
-          {error && (
-            <div
-              role="alert"
-              className="rounded-xl bg-rose-500/15 border border-rose-400/35 px-4 py-3 text-xs sm:text-sm text-rose-100 font-medium"
-            >
-              {error}
+    <div className="min-h-screen bg-[var(--adm-bg)] text-[var(--adm-text)] flex flex-col items-center justify-center px-4 py-10">
+      <div className="w-full max-w-[420px]">
+        {/* Main SaaS Auth Card */}
+        <div className="rounded-2xl bg-[var(--adm-surface)] border border-[var(--adm-border)] shadow-sm p-7 sm:p-9">
+          {/* Brand Header */}
+          <div className="flex flex-col items-center text-center mb-7">
+            <div className="mb-4 p-2 rounded-2xl bg-[var(--adm-surface-subtle)] border border-[#C8A15A]/35 shadow-xs">
+              <Image
+                src="/images/logo/logo-10.png"
+                alt="Nusantara Indah Property"
+                width={48}
+                height={48}
+                className="rounded-xl"
+                priority
+              />
             </div>
-          )}
 
-          <div>
-            <label
-              htmlFor="admin-email"
-              className="block text-xs font-medium text-white/75 mb-2"
-            >
-              Email
-            </label>
-            <input
-              id="admin-email"
-              type="email"
-              required
-              autoComplete="email"
-              placeholder="admin@nusantaraindahproperty.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full h-12 px-4 rounded-xl border border-white/15 bg-[#070D0C] text-white text-sm placeholder:text-white/35 focus:outline-none focus:border-[#C8A15A] focus:ring-2 focus:ring-[#C8A15A]/20 transition"
-            />
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-[0.16em] uppercase bg-[#C8A15A]/12 text-[var(--adm-gold)] border border-[#C8A15A]/30 mb-3">
+              Nusantara Indah Property
+            </span>
+
+            <h1 className="font-sans text-xl sm:text-2xl font-bold tracking-tight text-[var(--adm-heading)]">
+              Masuk ke Admin Panel
+            </h1>
+            <p className="text-xs sm:text-sm text-[var(--adm-text-muted)] mt-1.5 leading-relaxed max-w-xs">
+              Kelola daftar properti, leads calon pembeli, dan pengaturan
+              website dari satu dashboard.
+            </p>
           </div>
 
-          <div>
-            <label
-              htmlFor="admin-password"
-              className="block text-xs font-medium text-white/75 mb-2"
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {error && (
+              <div
+                role="alert"
+                className="rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm font-medium"
+                style={{
+                  backgroundColor: "var(--adm-danger-bg)",
+                  borderColor: "var(--adm-danger-border)",
+                  color: "var(--adm-danger-fg)",
+                }}
+              >
+                {error}
+              </div>
+            )}
+
+            <div>
+              <label
+                htmlFor="admin-email"
+                className="block text-xs font-semibold text-[var(--adm-text-secondary)] mb-1.5"
+              >
+                Alamat Email
+              </label>
+              <input
+                id="admin-email"
+                type="email"
+                required
+                autoComplete="email"
+                placeholder="admin@nusantaraindahproperty.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full h-11 px-3.5 rounded-xl border border-[var(--adm-border)] bg-[var(--adm-input-bg)] text-[var(--adm-text)] text-sm placeholder:text-[var(--adm-text-muted)] focus:outline-none focus:border-[var(--adm-primary)] focus:ring-2 focus:ring-[var(--adm-primary)]/15 transition-colors"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="admin-password"
+                className="block text-xs font-semibold text-[var(--adm-text-secondary)] mb-1.5"
+              >
+                Password
+              </label>
+              <input
+                id="admin-password"
+                type="password"
+                required
+                autoComplete="current-password"
+                placeholder="Masukkan password Anda"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full h-11 px-3.5 rounded-xl border border-[var(--adm-border)] bg-[var(--adm-input-bg)] text-[var(--adm-text)] text-sm placeholder:text-[var(--adm-text-muted)] focus:outline-none focus:border-[var(--adm-primary)] focus:ring-2 focus:ring-[var(--adm-primary)]/15 transition-colors"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full h-11 mt-1 rounded-xl bg-[var(--adm-primary)] hover:bg-[var(--adm-primary-hover)] text-[var(--adm-primary-fg)] font-semibold text-sm disabled:opacity-60 disabled:cursor-not-allowed transition-colors shadow-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--adm-primary)]/30"
             >
-              Password
-            </label>
-            <input
-              id="admin-password"
-              type="password"
-              required
-              autoComplete="current-password"
-              placeholder="••••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full h-12 px-4 rounded-xl border border-white/15 bg-[#070D0C] text-white text-sm placeholder:text-white/35 focus:outline-none focus:border-[#C8A15A] focus:ring-2 focus:ring-[#C8A15A]/20 transition"
-            />
+              {loading ? "Memproses..." : "Masuk ke Dashboard"}
+            </button>
+          </form>
+
+          <div className="mt-6 pt-5 border-t border-[var(--adm-border)] text-center">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--adm-text-muted)] hover:text-[var(--adm-primary)] transition-colors"
+            >
+              <span aria-hidden="true">&larr;</span>
+              <span>Kembali ke Beranda</span>
+            </Link>
           </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full h-12 rounded-full bg-[#C8A15A] hover:bg-[#D9B56F] text-[#070D0C] font-bold text-sm tracking-wide disabled:opacity-60 disabled:cursor-not-allowed transition-all duration-300 shadow-[0_10px_28px_rgba(200,161,90,0.28)] cursor-pointer"
-          >
-            {loading ? "Memproses..." : "Masuk ke Dashboard"}
-          </button>
-        </form>
-
-        <div className="mt-7 pt-5 border-t border-white/10 text-center">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-white/55 hover:text-[#C8A15A] transition"
-          >
-            <span aria-hidden="true">&larr;</span>
-            <span>Kembali ke Beranda</span>
-          </Link>
         </div>
+
+        <p className="text-center text-[11px] text-[var(--adm-text-muted)] mt-4">
+          Akses terbatas untuk tim internal PT Nusantara Indah Property.
+        </p>
       </div>
     </div>
   );

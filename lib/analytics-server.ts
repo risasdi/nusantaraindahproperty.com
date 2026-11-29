@@ -1,30 +1,88 @@
 import { createClient } from "@/lib/supabase/server";
-import type { AnalyticsEventRow } from "@/components/admin/AdminAnalyticsOverview";
 
-const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+export interface AnalyticsDailySummaryRow {
+  date_key: string;
+  page_view: number;
+  view_content: number;
+  contact: number;
+  lead: number;
+}
 
-export async function getAdminAnalyticsOverviewData(): Promise<{
-  events: AnalyticsEventRow[];
+export interface AnalyticsTopPropertyRow {
+  title: string;
+  views: number;
+}
+
+interface RawDailySummaryRow {
+  date_key: string;
+  page_view: number | string | null;
+  view_content: number | string | null;
+  contact: number | string | null;
+  lead: number | string | null;
+}
+
+interface RawTopPropertyRow {
+  title: string;
+  views: number | string | null;
+}
+
+export function normalizeDailySummaryRows(
+  rows: RawDailySummaryRow[] | null | undefined
+): AnalyticsDailySummaryRow[] {
+  if (!Array.isArray(rows)) return [];
+  return rows.map((row) => ({
+    date_key: String(row.date_key),
+    page_view: Number(row.page_view ?? 0) || 0,
+    view_content: Number(row.view_content ?? 0) || 0,
+    contact: Number(row.contact ?? 0) || 0,
+    lead: Number(row.lead ?? 0) || 0,
+  }));
+}
+
+export function normalizeTopPropertyRows(
+  rows: RawTopPropertyRow[] | null | undefined
+): AnalyticsTopPropertyRow[] {
+  if (!Array.isArray(rows)) return [];
+  return rows.map((row) => ({
+    title: String(row.title),
+    views: Number(row.views ?? 0) || 0,
+  }));
+}
+
+export async function getAdminAnalyticsOverviewData(days: 7 | 30 = 7): Promise<{
+  dailySummary: AnalyticsDailySummaryRow[];
+  topProperties: AnalyticsTopPropertyRow[];
   error: string | null;
-  referenceTimestamp: number;
 }> {
-  const referenceTimestamp = Date.now();
-  const thirtyDaysAgoIso = new Date(
-    referenceTimestamp - THIRTY_DAYS_MS
-  ).toISOString();
+  try {
+    const supabase = await createClient();
 
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("analytics_events")
-    .select(
-      "id, event_name, page_path, property_title, utm_source, created_at"
-    )
-    .gte("created_at", thirtyDaysAgoIso)
-    .order("created_at", { ascending: true });
+    const [dailyRes, topRes] = await Promise.all([
+      supabase.rpc("get_analytics_daily_summary", { p_days: days }),
+      supabase.rpc("get_top_viewed_properties", { p_days: days, p_limit: 5 }),
+    ]);
 
-  return {
-    events: (data as AnalyticsEventRow[] | null) ?? [],
-    error: error?.message ?? null,
-    referenceTimestamp,
-  };
+    const combinedError =
+      dailyRes.error?.message || topRes.error?.message || null;
+
+    return {
+      dailySummary: normalizeDailySummaryRows(
+        dailyRes.data as RawDailySummaryRow[] | null
+      ),
+      topProperties: normalizeTopPropertyRows(
+        topRes.data as RawTopPropertyRow[] | null
+      ),
+      error: combinedError,
+    };
+  } catch (err) {
+    const message =
+      err instanceof Error
+        ? err.message
+        : "Gagal memuat ringkasan analitik dari Supabase.";
+    return {
+      dailySummary: [],
+      topProperties: [],
+      error: message,
+    };
+  }
 }

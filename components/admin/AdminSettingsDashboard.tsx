@@ -2,6 +2,11 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import type {
+  SettingsTab,
+  SiteSettingsData,
+  TeamMemberRow,
+} from "@/lib/admin-constants";
 import {
   ADMIN_ROLES,
   getRoleBadgeMeta,
@@ -9,6 +14,8 @@ import {
   type AdminRole,
 } from "@/lib/rbac";
 import { createClient } from "@/lib/supabase/client";
+import { useAdminActions } from "./AdminShell";
+import AdminModalPortal from "./AdminModalPortal";
 import {
   CloseIcon,
   EditIcon,
@@ -18,37 +25,14 @@ import {
   UsersIcon,
 } from "./AdminIcons";
 
-export interface TeamMemberRow {
-  id: string;
-  email: string;
-  full_name: string | null;
-  role: string;
-  is_active: boolean;
-  created_at?: string;
-}
-
-export interface SiteSettingsData {
-  id: number;
-  company_name: string;
-  whatsapp_number: string;
-  office_address: string;
-  operating_hours: string;
-  kpr_interest_rate: number;
-  instagram_url: string;
-  tiktok_url: string;
-  facebook_url: string;
-  ai_knowledge?: string | null;
-}
-
 interface AdminSettingsDashboardProps {
+  mode: SettingsTab;
   currentUserId: string;
   initialUsers: TeamMemberRow[];
   initialUsersError: string | null;
   initialSettings: SiteSettingsData;
   initialSettingsError: string | null;
 }
-
-type SettingsTab = "team" | "website";
 
 interface CreateFormState {
   full_name: string;
@@ -74,12 +58,13 @@ const EMPTY_CREATE_FORM: CreateFormState = {
 };
 
 const INPUT_CLASS =
-  "w-full h-11 px-3.5 rounded-xl border border-white/15 bg-[#070D0C] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#C8A15A] focus:ring-2 focus:ring-[#C8A15A]/20 transition";
+  "w-full h-10 px-3.5 rounded-xl border border-[var(--adm-border)] bg-[var(--adm-input-bg)] text-sm text-[var(--adm-text)] placeholder:text-[var(--adm-text-muted)] focus:outline-none focus:border-[#C8A15A] focus:ring-2 focus:ring-[#C8A15A]/20 transition-colors";
 
 const TEXTAREA_CLASS =
-  "w-full p-3.5 rounded-xl border border-white/15 bg-[#070D0C] text-sm text-white placeholder:text-white/35 leading-relaxed focus:outline-none focus:border-[#C8A15A] focus:ring-2 focus:ring-[#C8A15A]/20 transition resize-y";
+  "w-full p-3.5 rounded-xl border border-[var(--adm-border)] bg-[var(--adm-input-bg)] text-sm text-[var(--adm-text)] placeholder:text-[var(--adm-text-muted)] leading-relaxed focus:outline-none focus:border-[#C8A15A] focus:ring-2 focus:ring-[#C8A15A]/20 transition-colors resize-y";
 
 export default function AdminSettingsDashboard({
+  mode,
   currentUserId,
   initialUsers,
   initialUsersError,
@@ -87,7 +72,7 @@ export default function AdminSettingsDashboard({
   initialSettingsError,
 }: AdminSettingsDashboardProps) {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<SettingsTab>("team");
+  const { globalSearch } = useAdminActions();
 
   // --- Team Management State ---
   const [users, setUsers] = useState<TeamMemberRow[]>(initialUsers);
@@ -385,7 +370,7 @@ export default function AdminSettingsDashboard({
     }
   };
 
-  const normalizedSearch = userSearch.trim().toLowerCase();
+  const normalizedSearch = (userSearch || globalSearch).trim().toLowerCase();
   const filteredUsers = users.filter(
     (u) =>
       !normalizedSearch ||
@@ -394,64 +379,64 @@ export default function AdminSettingsDashboard({
       u.role.toLowerCase().includes(normalizedSearch)
   );
 
-  return (
-    <div className="space-y-6">
-      {/* Dark Pill Tab Navigation */}
-      <div className="bg-[#0B1513] rounded-full border border-white/12 p-1.5 inline-flex flex-wrap gap-1">
-        <button
-          type="button"
-          onClick={() => setActiveTab("team")}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs sm:text-sm font-semibold transition cursor-pointer ${
-            activeTab === "team"
-              ? "bg-[#C8A15A] text-[#070D0C]"
-              : "text-white/70 hover:text-white hover:bg-white/[0.06]"
-          }`}
-        >
-          <UsersIcon
-            className={`w-4 h-4 ${
-              activeTab === "team" ? "text-[#070D0C]" : "text-[#C8A15A]"
-            }`}
-          />
-          <span>Manajemen Tim &amp; User</span>
-          <span
-            className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-              activeTab === "team"
-                ? "bg-[#070D0C]/15 text-[#070D0C]"
-                : "bg-white/10 text-white/75"
-            }`}
-          >
-            {users.length}
-          </span>
-        </button>
+  const activeUsersCount = users.filter((u) => u.is_active).length;
+  const superAdminCount = users.filter(
+    (u) => normalizeAdminRole(u.role) === "super_admin"
+  ).length;
 
-        <button
-          type="button"
-          onClick={() => setActiveTab("website")}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs sm:text-sm font-semibold transition cursor-pointer ${
-            activeTab === "website"
-              ? "bg-[#C8A15A] text-[#070D0C]"
-              : "text-white/70 hover:text-white hover:bg-white/[0.06]"
-          }`}
-        >
-          <SettingsIcon
-            className={`w-4 h-4 ${
-              activeTab === "website" ? "text-[#070D0C]" : "text-[#C8A15A]"
-            }`}
-          />
-          <span>Pengaturan Website</span>
-        </button>
+  return (
+    <div className="space-y-5">
+      {/* Standalone Page Header (completely separated between Tim & Agen vs Pengaturan) */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl adm-badge-gold border flex items-center justify-center shrink-0">
+            {mode === "team" ? (
+              <UsersIcon className="w-5 h-5" />
+            ) : (
+              <SettingsIcon className="w-5 h-5" />
+            )}
+          </div>
+          <div>
+            <div className="flex items-center gap-2.5">
+              <h1 className="font-sans text-lg sm:text-xl font-bold text-[var(--adm-text)] leading-tight">
+                {mode === "team" ? "Tim & Agen" : "Pengaturan Website"}
+              </h1>
+              {mode === "team" && (
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold tabular-nums adm-badge-gold border">
+                  {users.length} anggota
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-[var(--adm-text-muted)] mt-0.5">
+              {mode === "team"
+                ? "Kelola daftar anggota tim, hak akses role, status aktif, dan akun admin."
+                : "Atur profil situs, nomor WhatsApp marketing, suku bunga KPR, media sosial, dan informasi NIRA."}
+            </p>
+          </div>
+        </div>
+
+        {mode === "team" && (
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-xl bg-[var(--adm-primary)] hover:bg-[var(--adm-primary-hover)] text-[var(--adm-primary-fg)] text-xs font-semibold transition-colors shadow-xs cursor-pointer self-start sm:self-auto shrink-0"
+          >
+            <PlusIcon className="w-3.5 h-3.5" />
+            <span>Tambah Anggota Tim</span>
+          </button>
+        )}
       </div>
 
-      {/* TAB 1: MANAJEMEN TIM & USER */}
-      {activeTab === "team" && (
-        <div className="space-y-4">
+      {/* SECTION 1: TIM & AGEN ONLY */}
+      {mode === "team" && (
+        <div className="space-y-5">
           {teamFeedback && (
             <div
               role="status"
-              className={`rounded-2xl px-5 py-3.5 flex items-center justify-between gap-4 border text-sm font-medium ${
+              className={`rounded-2xl px-4 py-3 flex items-center justify-between gap-4 border text-xs sm:text-sm font-medium ${
                 teamFeedback.type === "success"
-                  ? "bg-emerald-500/15 border-emerald-400/35 text-emerald-100"
-                  : "bg-rose-500/15 border-rose-400/35 text-rose-100"
+                  ? "adm-badge-emerald"
+                  : "adm-badge-rose"
               }`}
             >
               <span>{teamFeedback.message}</span>
@@ -465,45 +450,96 @@ export default function AdminSettingsDashboard({
             </div>
           )}
 
-          <section className="bg-[#0B1513] rounded-2xl border border-white/10 overflow-hidden">
-            <div className="p-5 border-b border-white/10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          {/* 3 Compact Dashboard-Style KPI Cards */}
+          <section
+            aria-label="Ringkasan tim admin"
+            className="grid grid-cols-1 sm:grid-cols-3 gap-4"
+          >
+            <div className="rounded-2xl bg-[var(--adm-surface)] border border-[var(--adm-border)] overflow-hidden">
+              <div className="p-4 flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-medium text-[var(--adm-text-muted)]">
+                    Total Anggota Tim
+                  </p>
+                  <p className="mt-1.5 text-2xl font-sans font-bold tracking-tight tabular-nums text-[var(--adm-text)]">
+                    {users.length}
+                  </p>
+                </div>
+                <div className="w-10 h-10 rounded-xl adm-badge-gold border flex items-center justify-center shrink-0">
+                  <UsersIcon className="w-5 h-5" />
+                </div>
+              </div>
+              <p className="px-4 py-2.5 bg-[var(--adm-surface-subtle)] border-t border-[var(--adm-border)] text-[11px] text-[var(--adm-text-muted)]">
+                Akun terdaftar pada panel admin
+              </p>
+            </div>
+
+            <div className="rounded-2xl bg-[var(--adm-surface)] border border-[var(--adm-border)] overflow-hidden">
+              <div className="p-4 flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-medium text-[var(--adm-text-muted)]">
+                    Akun Aktif
+                  </p>
+                  <p className="mt-1.5 text-2xl font-sans font-bold tracking-tight tabular-nums text-[var(--adm-text)]">
+                    {activeUsersCount}
+                  </p>
+                </div>
+                <div className="w-10 h-10 rounded-xl adm-badge-emerald border flex items-center justify-center shrink-0">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                </div>
+              </div>
+              <p className="px-4 py-2.5 bg-[var(--adm-surface-subtle)] border-t border-[var(--adm-border)] text-[11px] text-[var(--adm-text-muted)] tabular-nums">
+                {users.length - activeUsersCount} akun berstatus nonaktif
+              </p>
+            </div>
+
+            <div className="rounded-2xl bg-[var(--adm-surface)] border border-[var(--adm-border)] overflow-hidden">
+              <div className="p-4 flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-medium text-[var(--adm-text-muted)]">
+                    Super Admin
+                  </p>
+                  <p className="mt-1.5 text-2xl font-sans font-bold tracking-tight tabular-nums text-[var(--adm-text)]">
+                    {superAdminCount}
+                  </p>
+                </div>
+                <div className="w-10 h-10 rounded-xl adm-badge-indigo border flex items-center justify-center shrink-0">
+                  <SettingsIcon className="w-5 h-5" />
+                </div>
+              </div>
+              <p className="px-4 py-2.5 bg-[var(--adm-surface-subtle)] border-t border-[var(--adm-border)] text-[11px] text-[var(--adm-text-muted)]">
+                Akses penuh pengaturan &amp; manajemen user
+              </p>
+            </div>
+          </section>
+
+          <section className="bg-[var(--adm-surface)] rounded-2xl border border-[var(--adm-border)] overflow-hidden">
+            <div className="p-5 border-b border-[var(--adm-border)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div>
-                <h2 className="font-sans text-lg font-bold text-white">
+                <h2 className="font-sans text-base font-bold text-[var(--adm-text)]">
                   Daftar Anggota Tim &amp; Akses Role
                 </h2>
-                <p className="text-xs text-white/50 mt-0.5">
-                  Kelola akun admin, sales, marketing, serta status aktif secara
-                  langsung.
+                <p className="text-xs text-[var(--adm-text-muted)] mt-0.5">
+                  Ubah role atau status aktif langsung pada baris anggota.
                 </p>
               </div>
 
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                <div className="relative flex-1 sm:w-64">
-                  <SearchIcon className="w-4 h-4 text-white/40 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="search"
-                    placeholder="Cari nama, email, atau role..."
-                    value={userSearch}
-                    onChange={(e) => setUserSearch(e.target.value)}
-                    className="w-full h-10 pl-10 pr-3.5 rounded-xl border border-white/15 bg-[#070D0C] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#C8A15A] focus:ring-2 focus:ring-[#C8A15A]/20 transition"
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  onClick={openAddModal}
-                  className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-full bg-[#C8A15A] hover:bg-[#D9B56F] text-[#070D0C] text-xs sm:text-sm font-bold transition cursor-pointer shrink-0"
-                >
-                  <PlusIcon className="w-4 h-4" />
-                  <span>Tambah Anggota Tim</span>
-                </button>
+              <div className="relative w-full sm:w-64 shrink-0">
+                <SearchIcon className="w-4 h-4 text-[var(--adm-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  placeholder="Cari nama, email, atau role..."
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  className="w-full h-9 pl-9 pr-3 rounded-xl border border-[var(--adm-border)] bg-[var(--adm-input-bg)] text-xs sm:text-sm text-[var(--adm-text)] placeholder:text-[var(--adm-text-muted)] focus:outline-none focus:border-[#C8A15A] focus:ring-2 focus:ring-[#C8A15A]/20 transition-colors"
+                />
               </div>
             </div>
 
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-[#0F1D1A] border-b border-white/10 text-white/55 text-[11px] uppercase tracking-wider">
+                  <tr className="bg-[var(--adm-surface-subtle)] border-b border-[var(--adm-border)] text-[var(--adm-text-muted)] text-[11px] uppercase tracking-wider">
                     <th className="py-3.5 px-5 font-semibold">Nama &amp; Email</th>
                     <th className="py-3.5 px-4 font-semibold">Role Akses</th>
                     <th className="py-3.5 px-4 font-semibold">Status Akun</th>
@@ -512,12 +548,12 @@ export default function AdminSettingsDashboard({
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/8 text-sm">
+                <tbody className="divide-y divide-[var(--adm-border)] text-sm">
                   {filteredUsers.length === 0 ? (
                     <tr>
                       <td
                         colSpan={4}
-                        className="py-14 px-6 text-center text-white/55"
+                        className="py-14 px-6 text-center text-[var(--adm-text-muted)]"
                       >
                         Tidak ada anggota tim yang cocok dengan pencarian Anda.
                       </td>
@@ -536,26 +572,26 @@ export default function AdminSettingsDashboard({
                       return (
                         <tr
                           key={member.id}
-                          className="hover:bg-white/[0.03] transition-colors"
+                          className="hover:bg-[var(--adm-surface-subtle)] transition-colors"
                         >
                           {/* Nama & Email */}
                           <td className="py-4 px-5">
                             <div className="flex items-center gap-3 min-w-[220px]">
-                              <span className="w-9 h-9 rounded-full bg-[#C8A15A]/18 border border-[#C8A15A]/40 text-[#E6C98F] text-xs font-bold flex items-center justify-center shrink-0">
+                              <span className="w-9 h-9 rounded-full bg-[#C8A15A]/18 border border-[var(--adm-border-strong)] text-[var(--adm-gold)] text-xs font-bold flex items-center justify-center shrink-0">
                                 {displayName.charAt(0).toUpperCase()}
                               </span>
                               <div className="min-w-0">
                                 <div className="flex items-center gap-2">
-                                  <p className="font-semibold text-white truncate">
+                                  <p className="font-semibold text-[var(--adm-text)] truncate">
                                     {displayName}
                                   </p>
                                   {isSelf && (
-                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#C8A15A]/20 text-[#E6C98F] border border-[#C8A15A]/35">
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#C8A15A]/20 text-[var(--adm-gold)] border border-[var(--adm-border-strong)]">
                                       Anda
                                     </span>
                                   )}
                                 </div>
-                                <p className="text-xs text-white/55 truncate">
+                                <p className="text-xs text-[var(--adm-text-muted)] truncate">
                                   {member.email}
                                 </p>
                               </div>
@@ -581,13 +617,13 @@ export default function AdminSettingsDashboard({
                                     role: e.target.value as AdminRole,
                                   })
                                 }
-                                className="h-9 px-3 rounded-lg border border-white/15 bg-[#070D0C] text-xs font-semibold text-white focus:outline-none focus:border-[#C8A15A] cursor-pointer disabled:opacity-50"
+                                className="h-9 px-3 rounded-lg border border-[var(--adm-border)] bg-[var(--adm-input-bg)] text-xs font-semibold text-[var(--adm-text)] focus:outline-none focus:border-[#C8A15A] cursor-pointer disabled:opacity-50"
                               >
                                 {ADMIN_ROLES.map((roleOption) => (
                                   <option
                                     key={roleOption}
                                     value={roleOption}
-                                    className="bg-[#0A1412] text-white"
+                                    
                                   >
                                     {getRoleBadgeMeta(roleOption).label}
                                   </option>
@@ -615,10 +651,10 @@ export default function AdminSettingsDashboard({
                               }
                               className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold transition ${
                                 isSelf
-                                  ? "bg-emerald-500/15 text-emerald-200 ring-1 ring-inset ring-emerald-400/35 opacity-75 cursor-not-allowed"
+                                  ? "adm-badge-emerald border opacity-75 cursor-not-allowed"
                                   : member.is_active
-                                    ? "bg-emerald-500/15 text-emerald-200 ring-1 ring-inset ring-emerald-400/35 hover:bg-emerald-500/25 cursor-pointer"
-                                    : "bg-rose-500/15 text-rose-200 ring-1 ring-inset ring-rose-400/35 hover:bg-rose-500/25 cursor-pointer"
+                                    ? "adm-badge-emerald border hover:opacity-85 cursor-pointer"
+                                    : "adm-badge-rose border hover:opacity-85 cursor-pointer"
                               }`}
                             >
                               <span
@@ -639,7 +675,7 @@ export default function AdminSettingsDashboard({
                             <button
                               type="button"
                               onClick={() => openEditModal(member)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#C8A15A]/15 border border-[#C8A15A]/30 text-[#E6C98F] text-xs font-semibold hover:bg-[#C8A15A]/25 transition cursor-pointer"
+                              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] hover:bg-[var(--adm-surface-hover)] hover:border-[var(--adm-border-strong)] text-xs font-semibold text-[var(--adm-text-secondary)] hover:text-[var(--adm-text)] transition-colors cursor-pointer"
                             >
                               <EditIcon className="w-3.5 h-3.5" />
                               <span>Edit / Reset Password</span>
@@ -656,16 +692,16 @@ export default function AdminSettingsDashboard({
         </div>
       )}
 
-      {/* TAB 2: PENGATURAN WEBSITE */}
-      {activeTab === "website" && (
-        <div className="space-y-4 w-full">
+      {/* SECTION 2: PENGATURAN WEBSITE ONLY (3 Clean Dashboard-Style Cards) */}
+      {mode === "website" && (
+        <div className="space-y-5 w-full">
           {settingsFeedback && (
             <div
               role="status"
-              className={`rounded-2xl px-5 py-3.5 flex items-center justify-between gap-4 border text-sm font-medium ${
+              className={`rounded-2xl px-4 py-3 flex items-center justify-between gap-4 border text-xs sm:text-sm font-medium ${
                 settingsFeedback.type === "success"
-                  ? "bg-emerald-500/15 border-emerald-400/35 text-emerald-100"
-                  : "bg-rose-500/15 border-rose-400/35 text-rose-100"
+                  ? "adm-badge-emerald"
+                  : "adm-badge-rose"
               }`}
             >
               <span>{settingsFeedback.message}</span>
@@ -679,141 +715,158 @@ export default function AdminSettingsDashboard({
             </div>
           )}
 
-          <section className="bg-[#0B1513] rounded-2xl border border-white/10 overflow-hidden">
-            <div className="p-6 border-b border-white/10">
-              <h2 className="font-sans text-lg font-bold text-white">
-                Informasi &amp; Pengaturan Website
-              </h2>
-            </div>
-
-            <form
-              onSubmit={handleSaveSiteSettings}
-              className="p-6 space-y-5"
-            >
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label
-                    htmlFor="setting-company-name"
-                    className="block text-xs font-semibold uppercase tracking-wider text-white/65 mb-1.5"
-                  >
-                    Nama Perusahaan *
-                  </label>
-                  <input
-                    id="setting-company-name"
-                    type="text"
-                    required
-                    value={siteForm.company_name}
-                    onChange={(e) =>
-                      setSiteForm((prev) => ({
-                        ...prev,
-                        company_name: e.target.value,
-                      }))
-                    }
-                    className={INPUT_CLASS}
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="setting-whatsapp"
-                    className="block text-xs font-semibold uppercase tracking-wider text-white/65 mb-1.5"
-                  >
-                    Nomor WhatsApp Marketing (628...) *
-                  </label>
-                  <input
-                    id="setting-whatsapp"
-                    type="tel"
-                    required
-                    placeholder="6285121186505"
-                    value={siteForm.whatsapp_number}
-                    onChange={(e) =>
-                      setSiteForm((prev) => ({
-                        ...prev,
-                        whatsapp_number: e.target.value,
-                      }))
-                    }
-                    className={`${INPUT_CLASS} font-mono`}
-                  />
-                </div>
+          <form onSubmit={handleSaveSiteSettings} className="space-y-5">
+            {/* Card 1: Profil Situs & Kontak Marketing */}
+            <section className="rounded-2xl bg-[var(--adm-surface)] border border-[var(--adm-border)] overflow-hidden">
+              <div className="px-5 sm:px-6 py-4 border-b border-[var(--adm-border)]">
+                <h2 className="font-sans text-base font-bold text-[var(--adm-text)]">
+                  Profil Situs &amp; Kontak Marketing
+                </h2>
+                <p className="text-xs text-[var(--adm-text-muted)] mt-0.5">
+                  Identitas perusahaan, nomor WhatsApp resmi, alamat kantor, dan
+                  suku bunga default kalkulator KPR.
+                </p>
               </div>
 
-              <div>
-                <label
-                  htmlFor="setting-office-address"
-                  className="block text-xs font-semibold uppercase tracking-wider text-white/65 mb-1.5"
-                >
-                  Alamat Kantor
-                </label>
-                <textarea
-                  id="setting-office-address"
-                  rows={2}
-                  value={siteForm.office_address}
-                  onChange={(e) =>
-                    setSiteForm((prev) => ({
-                      ...prev,
-                      office_address: e.target.value,
-                    }))
-                  }
-                  className={TEXTAREA_CLASS}
-                />
-              </div>
+              <div className="p-5 sm:p-6 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label
+                      htmlFor="setting-company-name"
+                      className="block text-xs font-semibold text-[var(--adm-text-secondary)] mb-1.5"
+                    >
+                      Nama Perusahaan *
+                    </label>
+                    <input
+                      id="setting-company-name"
+                      type="text"
+                      required
+                      value={siteForm.company_name}
+                      onChange={(e) =>
+                        setSiteForm((prev) => ({
+                          ...prev,
+                          company_name: e.target.value,
+                        }))
+                      }
+                      className={INPUT_CLASS}
+                    />
+                  </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label
-                    htmlFor="setting-operating-hours"
-                    className="block text-xs font-semibold uppercase tracking-wider text-white/65 mb-1.5"
-                  >
-                    Jam Operasional
-                  </label>
-                  <input
-                    id="setting-operating-hours"
-                    type="text"
-                    placeholder="Senin - Minggu, 08.00 - 17.00 WIB"
-                    value={siteForm.operating_hours}
-                    onChange={(e) =>
-                      setSiteForm((prev) => ({
-                        ...prev,
-                        operating_hours: e.target.value,
-                      }))
-                    }
-                    className={INPUT_CLASS}
-                  />
+                  <div>
+                    <label
+                      htmlFor="setting-whatsapp"
+                      className="block text-xs font-semibold text-[var(--adm-text-secondary)] mb-1.5"
+                    >
+                      Nomor WhatsApp Marketing (628...) *
+                    </label>
+                    <input
+                      id="setting-whatsapp"
+                      type="tel"
+                      required
+                      placeholder="6285121186505"
+                      value={siteForm.whatsapp_number}
+                      onChange={(e) =>
+                        setSiteForm((prev) => ({
+                          ...prev,
+                          whatsapp_number: e.target.value,
+                        }))
+                      }
+                      className={`${INPUT_CLASS} font-mono tabular-nums`}
+                    />
+                  </div>
                 </div>
 
                 <div>
                   <label
-                    htmlFor="setting-kpr-rate"
-                    className="block text-xs font-semibold uppercase tracking-wider text-white/65 mb-1.5"
+                    htmlFor="setting-office-address"
+                    className="block text-xs font-semibold text-[var(--adm-text-secondary)] mb-1.5"
                   >
-                    Suku Bunga KPR Default (%)
+                    Alamat Kantor
                   </label>
-                  <input
-                    id="setting-kpr-rate"
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    max="30"
-                    required
-                    value={siteForm.kpr_interest_rate}
+                  <textarea
+                    id="setting-office-address"
+                    rows={2}
+                    value={siteForm.office_address}
                     onChange={(e) =>
                       setSiteForm((prev) => ({
                         ...prev,
-                        kpr_interest_rate: e.target.value,
+                        office_address: e.target.value,
                       }))
                     }
-                    className={INPUT_CLASS}
+                    className={TEXTAREA_CLASS}
                   />
                 </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label
+                      htmlFor="setting-operating-hours"
+                      className="block text-xs font-semibold text-[var(--adm-text-secondary)] mb-1.5"
+                    >
+                      Jam Operasional
+                    </label>
+                    <input
+                      id="setting-operating-hours"
+                      type="text"
+                      placeholder="Senin - Minggu, 08.00 - 17.00 WIB"
+                      value={siteForm.operating_hours}
+                      onChange={(e) =>
+                        setSiteForm((prev) => ({
+                          ...prev,
+                          operating_hours: e.target.value,
+                        }))
+                      }
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="setting-kpr-rate"
+                      className="block text-xs font-semibold text-[var(--adm-text-secondary)] mb-1.5"
+                    >
+                      Suku Bunga KPR Default (%)
+                    </label>
+                    <input
+                      id="setting-kpr-rate"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max="30"
+                      required
+                      value={siteForm.kpr_interest_rate}
+                      onChange={(e) =>
+                        setSiteForm((prev) => ({
+                          ...prev,
+                          kpr_interest_rate: e.target.value,
+                        }))
+                      }
+                      className={`${INPUT_CLASS} tabular-nums`}
+                    />
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Card 2: Tautan Media Sosial */}
+            <section className="rounded-2xl bg-[var(--adm-surface)] border border-[var(--adm-border)] overflow-hidden">
+              <div className="px-5 sm:px-6 py-4 border-b border-[var(--adm-border)]">
+                <h2 className="font-sans text-base font-bold text-[var(--adm-text)]">
+                  Tautan Media Sosial
+                </h2>
+                <p className="text-xs text-[var(--adm-text-muted)] mt-0.5">
+                  Tautan resmi yang ditampilkan di halaman beranda dan footer
+                  website.
+                </p>
               </div>
 
-              <div className="grid grid-cols-1 gap-4">
+              <div className="p-5 sm:p-6 grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
                   <label
                     htmlFor="setting-instagram"
-                    className="block text-xs font-semibold uppercase tracking-wider text-white/65 mb-1.5"
+                    className="block text-xs font-semibold text-[var(--adm-text-secondary)] mb-1.5"
                   >
-                    Link Instagram
+                    Instagram
                   </label>
                   <input
                     id="setting-instagram"
@@ -833,9 +886,9 @@ export default function AdminSettingsDashboard({
                 <div>
                   <label
                     htmlFor="setting-tiktok"
-                    className="block text-xs font-semibold uppercase tracking-wider text-white/65 mb-1.5"
+                    className="block text-xs font-semibold text-[var(--adm-text-secondary)] mb-1.5"
                   >
-                    Link TikTok
+                    TikTok
                   </label>
                   <input
                     id="setting-tiktok"
@@ -855,9 +908,9 @@ export default function AdminSettingsDashboard({
                 <div>
                   <label
                     htmlFor="setting-facebook"
-                    className="block text-xs font-semibold uppercase tracking-wider text-white/65 mb-1.5"
+                    className="block text-xs font-semibold text-[var(--adm-text-secondary)] mb-1.5"
                   >
-                    Link Facebook
+                    Facebook
                   </label>
                   <input
                     id="setting-facebook"
@@ -874,28 +927,33 @@ export default function AdminSettingsDashboard({
                   />
                 </div>
               </div>
+            </section>
 
-              <div className="pt-4 border-t border-white/10">
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-                  <label
-                    htmlFor="setting-ai-knowledge"
-                    className="block text-xs font-semibold uppercase tracking-wider text-[#C8A15A]"
-                  >
-                    KNOWLEDGE BASE &amp; INFO PROMO AI
-                  </label>
-                  <span className="text-[11px] text-white/45">
-                    {siteForm.ai_knowledge.length} / 2.000 karakter dibaca AI
-                  </span>
+            {/* Card 3: Basis Pengetahuan NIRA AI + Save Footer */}
+            <section className="rounded-2xl bg-[var(--adm-surface)] border border-[var(--adm-border)] overflow-hidden">
+              <div className="px-5 sm:px-6 py-4 border-b border-[var(--adm-border)] flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-sans text-base font-bold text-[var(--adm-text)]">
+                    Knowledge Base &amp; Promo NIRA AI
+                  </h2>
+                  <p className="text-xs text-[var(--adm-text-muted)] mt-0.5">
+                    Perubahan di sini langsung dibaca oleh asisten virtual NIRA
+                    secara real-time.
+                  </p>
                 </div>
-                <p className="text-xs text-white/55 mb-2.5">
-                  Isi info promo, syarat KPR, bank rekanan, booking fee, atau
-                  FAQ. Perubahan di sini langsung dibaca oleh AI Chatbot secara
-                  real-time.
-                </p>
+                <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold tabular-nums adm-badge-gold border">
+                  {siteForm.ai_knowledge.length} / 2.000 karakter
+                </span>
+              </div>
+
+              <div className="p-5 sm:p-6">
+                <label htmlFor="setting-ai-knowledge" className="sr-only">
+                  Knowledge Base &amp; Info Promo AI
+                </label>
                 <textarea
                   id="setting-ai-knowledge"
                   rows={7}
-                  placeholder="Contoh:&#10;- Promo bulan ini: KPR DP 0%, All-in Booking Fee Rp 2 juta, bebas biaya BPHTB & AJB.&#10;- Bank rekanan: BSI, BCA, Mandiri, BTN.&#10;- Syarat KPR: KTP, KK, slip gaji 3 bulan terakhir / rekening koran usaha."
+                  placeholder="Contoh:&#10;- Promo bulan ini: KPR DP 0%, All-in Booking Fee Rp 1 juta, bebas biaya BPHTB & AJB.&#10;- Bank rekanan: BSI, BTN Syariah, BCA, Mandiri, BTN.&#10;- Syarat KPR: KTP, KK, slip gaji 3 bulan terakhir / rekening koran usaha."
                   value={siteForm.ai_knowledge}
                   onChange={(e) =>
                     setSiteForm((prev) => ({
@@ -907,47 +965,46 @@ export default function AdminSettingsDashboard({
                 />
               </div>
 
-              <div className="pt-4 border-t border-white/10 flex justify-end">
+              <div className="px-5 sm:px-6 py-3.5 bg-[var(--adm-surface-subtle)] border-t border-[var(--adm-border)] flex items-center justify-between gap-4">
+                <p className="text-xs text-[var(--adm-text-muted)]">
+                  Semua perubahan langsung diterapkan ke website publik.
+                </p>
                 <button
                   type="submit"
                   disabled={savingSettings}
-                  className="px-7 py-2.5 rounded-full bg-[#C8A15A] hover:bg-[#D9B56F] text-[#070D0C] text-sm font-bold shadow-[0_8px_24px_rgba(200,161,90,0.25)] transition disabled:opacity-60 cursor-pointer"
+                  className="inline-flex items-center justify-center h-9 px-5 rounded-xl bg-[var(--adm-primary)] hover:bg-[var(--adm-primary-hover)] text-[var(--adm-primary-fg)] text-xs sm:text-sm font-semibold shadow-xs transition-colors disabled:opacity-60 cursor-pointer shrink-0"
                 >
                   {savingSettings ? "Menyimpan..." : "Simpan Perubahan"}
                 </button>
               </div>
-            </form>
-          </section>
+            </section>
+          </form>
         </div>
       )}
 
-      {/* MODAL: TAMBAH ANGGOTA TIM (Escape + backdrop click to close) */}
-      {isAddModalOpen && (
+      {/* MODAL: TAMBAH ANGGOTA TIM (Portaled to document.body at z-[100]) */}
+      <AdminModalPortal
+        open={isAddModalOpen}
+        ariaLabel="Tambah Anggota Tim"
+        onBackdropClick={() => !creatingUser && setIsAddModalOpen(false)}
+      >
         <div
-          className="fixed inset-0 z-[9999] bg-black/75 backdrop-blur-xs overflow-y-auto"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Tambah Anggota Tim"
-          onClick={() => !creatingUser && setIsAddModalOpen(false)}
+          onClick={(e) => e.stopPropagation()}
+          className="bg-[var(--adm-surface)] w-full max-w-lg rounded-2xl shadow-2xl border border-[var(--adm-border)] overflow-hidden flex flex-col max-h-[90vh]"
         >
-          <div className="flex min-h-full items-start sm:items-center justify-center px-4 py-8 sm:py-12">
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="bg-[#0B1513] w-full max-w-lg rounded-2xl shadow-2xl border border-[#C8A15A]/25 overflow-hidden flex flex-col max-h-[calc(100vh-4rem)]"
-            >
-              <div className="bg-[#0F1D1A] border-b border-white/10 text-white px-6 py-4 flex items-center justify-between shrink-0">
+              <div className="bg-[var(--adm-surface-subtle)] border-b border-[var(--adm-border)] text-[var(--adm-text)] px-6 py-4 flex items-center justify-between shrink-0">
                 <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#C8A15A]">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--adm-gold)]">
                     Manajemen Tim
                   </p>
-                  <h3 className="font-sans text-lg font-bold mt-0.5 text-white">
+                  <h3 className="font-sans text-lg font-bold mt-0.5 text-[var(--adm-text)]">
                     Tambah Anggota Tim Baru
                   </h3>
                 </div>
                 <button
                   type="button"
                   onClick={() => !creatingUser && setIsAddModalOpen(false)}
-                  className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-[#C8A15A] border border-white/15 text-white hover:text-[#070D0C] flex items-center justify-center transition cursor-pointer"
+                  className="w-9 h-9 rounded-xl bg-[var(--adm-surface)] hover:bg-[var(--adm-surface-hover)] border border-[var(--adm-border)] text-[var(--adm-text-secondary)] hover:text-[var(--adm-text)] flex items-center justify-center transition-colors cursor-pointer"
                   aria-label="Tutup modal"
                 >
                   <CloseIcon className="w-5 h-5" />
@@ -960,13 +1017,13 @@ export default function AdminSettingsDashboard({
                 className="p-6 flex-1 min-h-0 overflow-y-auto space-y-4"
               >
                 {createError && (
-                  <div className="rounded-xl bg-rose-500/15 border border-rose-400/35 px-4 py-3 text-sm text-rose-100">
+                  <div className="rounded-xl adm-badge-rose border px-4 py-3 text-sm font-medium">
                     {createError}
                   </div>
                 )}
 
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-white/65 mb-1.5">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--adm-text-secondary)] mb-1.5">
                     Nama Lengkap *
                   </label>
                   <input
@@ -985,7 +1042,7 @@ export default function AdminSettingsDashboard({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-white/65 mb-1.5">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--adm-text-secondary)] mb-1.5">
                     Email *
                   </label>
                   <input
@@ -1004,7 +1061,7 @@ export default function AdminSettingsDashboard({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-white/65 mb-1.5">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--adm-text-secondary)] mb-1.5">
                     Password * (min. 6 karakter)
                   </label>
                   <input
@@ -1024,7 +1081,7 @@ export default function AdminSettingsDashboard({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-white/65 mb-1.5">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--adm-text-secondary)] mb-1.5">
                     Role Akses *
                   </label>
                   <select
@@ -1041,7 +1098,7 @@ export default function AdminSettingsDashboard({
                       <option
                         key={roleOption}
                         value={roleOption}
-                        className="bg-[#0A1412] text-white"
+                        
                       >
                         {getRoleBadgeMeta(roleOption).label}
                       </option>
@@ -1050,12 +1107,12 @@ export default function AdminSettingsDashboard({
                 </div>
               </form>
 
-              <div className="px-6 py-4 bg-[#0F1D1A] border-t border-white/10 flex items-center justify-end gap-3 shrink-0">
+              <div className="px-6 py-4 bg-[var(--adm-surface-subtle)] border-t border-[var(--adm-border)] flex items-center justify-end gap-2.5 shrink-0">
                 <button
                   type="button"
                   disabled={creatingUser}
                   onClick={() => setIsAddModalOpen(false)}
-                  className="px-5 py-2 rounded-full border border-white/15 bg-white/[0.04] text-sm font-semibold text-white/80 hover:bg-white/[0.1] cursor-pointer"
+                  className="h-9 px-4 rounded-xl border border-[var(--adm-border)] bg-[var(--adm-surface)] hover:bg-[var(--adm-surface-hover)] text-xs sm:text-sm font-semibold text-[var(--adm-text-secondary)] hover:text-[var(--adm-text)] transition-colors cursor-pointer"
                 >
                   Batal
                 </button>
@@ -1063,43 +1120,38 @@ export default function AdminSettingsDashboard({
                   type="submit"
                   form="create-team-member-form"
                   disabled={creatingUser}
-                  className="px-6 py-2 rounded-full bg-[#C8A15A] hover:bg-[#D9B56F] text-[#070D0C] text-sm font-bold disabled:opacity-60 cursor-pointer"
+                  className="h-9 px-5 rounded-xl bg-[var(--adm-primary)] hover:bg-[var(--adm-primary-hover)] text-[var(--adm-primary-fg)] text-xs sm:text-sm font-semibold disabled:opacity-60 transition-colors shadow-xs cursor-pointer"
                 >
                   {creatingUser ? "Membuat..." : "Buat Akun"}
                 </button>
               </div>
-            </div>
-          </div>
         </div>
-      )}
+      </AdminModalPortal>
 
-      {/* MODAL: EDIT / RESET PASSWORD (Escape + backdrop click to close) */}
-      {editForm && (
-        <div
-          className="fixed inset-0 z-[9999] bg-black/75 backdrop-blur-xs overflow-y-auto"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Edit Anggota Tim"
-          onClick={() => !updatingUser && setEditForm(null)}
-        >
-          <div className="flex min-h-full items-start sm:items-center justify-center px-4 py-8 sm:py-12">
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="bg-[#0B1513] w-full max-w-lg rounded-2xl shadow-2xl border border-[#C8A15A]/25 overflow-hidden flex flex-col max-h-[calc(100vh-4rem)]"
-            >
-              <div className="bg-[#0F1D1A] border-b border-white/10 text-white px-6 py-4 flex items-center justify-between shrink-0">
+      {/* MODAL: EDIT / RESET PASSWORD (Portaled to document.body at z-[100]) */}
+      <AdminModalPortal
+        open={Boolean(editForm)}
+        ariaLabel="Edit Anggota Tim"
+        onBackdropClick={() => !updatingUser && setEditForm(null)}
+      >
+        {editForm && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[var(--adm-surface)] w-full max-w-lg rounded-2xl shadow-2xl border border-[var(--adm-border)] overflow-hidden flex flex-col max-h-[90vh]"
+          >
+              <div className="bg-[var(--adm-surface-subtle)] border-b border-[var(--adm-border)] text-[var(--adm-text)] px-6 py-4 flex items-center justify-between shrink-0">
                 <div className="min-w-0">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#C8A15A]">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--adm-gold)]">
                     Edit &amp; Reset Password
                   </p>
-                  <h3 className="font-sans text-lg font-bold mt-0.5 truncate text-white">
+                  <h3 className="font-sans text-lg font-bold mt-0.5 truncate text-[var(--adm-text)]">
                     {editForm.full_name || editForm.email}
                   </h3>
                 </div>
                 <button
                   type="button"
                   onClick={() => !updatingUser && setEditForm(null)}
-                  className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-[#C8A15A] border border-white/15 text-white hover:text-[#070D0C] flex items-center justify-center transition cursor-pointer shrink-0"
+                  className="w-9 h-9 rounded-xl bg-[var(--adm-surface)] hover:bg-[var(--adm-surface-hover)] border border-[var(--adm-border)] text-[var(--adm-text-secondary)] hover:text-[var(--adm-text)] flex items-center justify-center transition-colors cursor-pointer shrink-0"
                   aria-label="Tutup modal"
                 >
                   <CloseIcon className="w-5 h-5" />
@@ -1112,13 +1164,13 @@ export default function AdminSettingsDashboard({
                 className="p-6 flex-1 min-h-0 overflow-y-auto space-y-4"
               >
                 {editError && (
-                  <div className="rounded-xl bg-rose-500/15 border border-rose-400/35 px-4 py-3 text-sm text-rose-100">
+                  <div className="rounded-xl adm-badge-rose border px-4 py-3 text-sm font-medium">
                     {editError}
                   </div>
                 )}
 
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-white/65 mb-1.5">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--adm-text-secondary)] mb-1.5">
                     Nama Lengkap
                   </label>
                   <input
@@ -1135,7 +1187,7 @@ export default function AdminSettingsDashboard({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-white/65 mb-1.5">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--adm-text-secondary)] mb-1.5">
                     Email
                   </label>
                   <input
@@ -1152,7 +1204,7 @@ export default function AdminSettingsDashboard({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-white/65 mb-1.5">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--adm-text-secondary)] mb-1.5">
                     Role Akses
                   </label>
                   <select
@@ -1171,7 +1223,7 @@ export default function AdminSettingsDashboard({
                       <option
                         key={roleOption}
                         value={roleOption}
-                        className="bg-[#0A1412] text-white"
+                        
                       >
                         {getRoleBadgeMeta(roleOption).label}
                       </option>
@@ -1180,9 +1232,9 @@ export default function AdminSettingsDashboard({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-white/65 mb-1.5">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--adm-text-secondary)] mb-1.5">
                     Password Baru{" "}
-                    <span className="text-white/40 font-normal normal-case tracking-normal">
+                    <span className="text-[var(--adm-text-muted)] font-normal normal-case tracking-normal">
                       (opsional — kosongkan jika tidak diubah)
                     </span>
                   </label>
@@ -1214,19 +1266,19 @@ export default function AdminSettingsDashboard({
                       }
                       className="w-4 h-4 accent-[#C8A15A] rounded"
                     />
-                    <span className="text-sm font-medium text-white/85">
+                    <span className="text-sm font-medium text-[var(--adm-text)]">
                       Akun Aktif (bisa login ke dashboard)
                     </span>
                   </label>
                 )}
               </form>
 
-              <div className="px-6 py-4 bg-[#0F1D1A] border-t border-white/10 flex items-center justify-end gap-3 shrink-0">
+              <div className="px-6 py-4 bg-[var(--adm-surface-subtle)] border-t border-[var(--adm-border)] flex items-center justify-end gap-2.5 shrink-0">
                 <button
                   type="button"
                   disabled={updatingUser}
                   onClick={() => setEditForm(null)}
-                  className="px-5 py-2 rounded-full border border-white/15 bg-white/[0.04] text-sm font-semibold text-white/80 hover:bg-white/[0.1] cursor-pointer"
+                  className="h-9 px-4 rounded-xl border border-[var(--adm-border)] bg-[var(--adm-surface)] hover:bg-[var(--adm-surface-hover)] text-xs sm:text-sm font-semibold text-[var(--adm-text-secondary)] hover:text-[var(--adm-text)] transition-colors cursor-pointer"
                 >
                   Batal
                 </button>
@@ -1234,15 +1286,14 @@ export default function AdminSettingsDashboard({
                   type="submit"
                   form="edit-team-member-form"
                   disabled={updatingUser}
-                  className="px-6 py-2 rounded-full bg-[#C8A15A] hover:bg-[#D9B56F] text-[#070D0C] text-sm font-bold disabled:opacity-60 cursor-pointer"
+                  className="h-9 px-5 rounded-xl bg-[var(--adm-primary)] hover:bg-[var(--adm-primary-hover)] text-[var(--adm-primary-fg)] text-xs sm:text-sm font-semibold disabled:opacity-60 transition-colors shadow-xs cursor-pointer"
                 >
                   {updatingUser ? "Menyimpan..." : "Simpan Perubahan"}
                 </button>
               </div>
-            </div>
           </div>
-        </div>
-      )}
+        )}
+      </AdminModalPortal>
     </div>
   );
 }

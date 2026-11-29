@@ -1,19 +1,19 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import PropertyDetailView from "@/components/PropertyDetailView";
-import { getPropertyDetailBySlug } from "@/lib/properties";
+import {
+  buildPropertyMetadata,
+  getPropertyDetailBySlug,
+} from "@/lib/properties";
 
 const SLUG = "cluster-sukamukti-islamic-tipe-36";
 
 export async function generateMetadata(): Promise<Metadata> {
   const property = await getPropertyDetailBySlug(SLUG);
+  if (property) return buildPropertyMetadata(property);
   return {
-    title:
-      property?.seoTitle ??
-      "Cluster Sukamukti Islamic Tipe 36 | Nusantara Indah Property",
-    description:
-      property?.seoDescription ??
-      "Detail rumah Tipe 36 Cluster Sukamukti Islamic.",
+    title: "Cluster Sukamukti Islamic Tipe 36 | Nusantara Indah Property",
+    description: "Detail rumah Tipe 36 Cluster Sukamukti Islamic.",
   };
 }
 

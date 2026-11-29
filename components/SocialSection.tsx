@@ -1,4 +1,4 @@
-import { DEFAULT_SITE_SETTINGS } from "@/lib/site-settings";
+import { DEFAULT_SITE_SETTINGS, sanitizeHttpUrl } from "@/lib/site-settings";
 
 interface SocialSectionProps {
   instagramUrl?: string;
@@ -11,9 +11,9 @@ export default function SocialSection({
   tiktokUrl = DEFAULT_SITE_SETTINGS.tiktok_url,
   facebookUrl = DEFAULT_SITE_SETTINGS.facebook_url,
 }: SocialSectionProps) {
-  const cleanInstagram = instagramUrl.trim();
-  const cleanTiktok = tiktokUrl.trim();
-  const cleanFacebook = facebookUrl.trim();
+  const cleanInstagram = sanitizeHttpUrl(instagramUrl);
+  const cleanTiktok = sanitizeHttpUrl(tiktokUrl);
+  const cleanFacebook = sanitizeHttpUrl(facebookUrl);
 
   if (!cleanInstagram && !cleanTiktok && !cleanFacebook) {
     return null;
@@ -21,11 +21,11 @@ export default function SocialSection({
 
   return (
     <section
-      className="bg-[#070D0C] pb-14 pt-2 px-5"
+      className="bg-[var(--bg-page)] pb-14 pt-2 px-5"
       aria-label="Media sosial"
     >
       <div className="mx-auto max-w-[1280px] flex flex-col items-center gap-4">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-white/45">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[var(--text-muted)]">
           Ikuti Media Sosial Kami
         </p>
         <div className="flex items-center justify-center gap-4 flex-wrap">
@@ -35,7 +35,7 @@ export default function SocialSection({
               target="_blank"
               rel="noreferrer"
               aria-label="Instagram"
-              className="w-12 h-12 rounded-full bg-white/[0.04] hover:bg-[#C8A15A] border border-[#C8A15A]/25 hover:border-[#C8A15A] text-[#C8A15A] hover:text-[#070D0C] flex items-center justify-center transition-all duration-300 hover:-translate-y-0.5"
+              className="w-12 h-12 rounded-full bg-[var(--bg-surface-subtle)] hover:bg-[#C8A15A] border border-[var(--border-gold-strong)] hover:border-[#C8A15A] text-[var(--accent-gold)] hover:text-[#070D0C] flex items-center justify-center transition-[background-color,border-color,color,transform] duration-250 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A15A]"
             >
               <svg
                 viewBox="0 0 24 24"
@@ -53,7 +53,7 @@ export default function SocialSection({
               target="_blank"
               rel="noreferrer"
               aria-label="TikTok"
-              className="w-12 h-12 rounded-full bg-white/[0.04] hover:bg-[#C8A15A] border border-[#C8A15A]/25 hover:border-[#C8A15A] text-[#C8A15A] hover:text-[#070D0C] flex items-center justify-center transition-all duration-300 hover:-translate-y-0.5"
+              className="w-12 h-12 rounded-full bg-[var(--bg-surface-subtle)] hover:bg-[#C8A15A] border border-[var(--border-gold-strong)] hover:border-[#C8A15A] text-[var(--accent-gold)] hover:text-[#070D0C] flex items-center justify-center transition-[background-color,border-color,color,transform] duration-250 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A15A]"
             >
               <svg
                 viewBox="0 0 24 24"
@@ -71,7 +71,7 @@ export default function SocialSection({
               target="_blank"
               rel="noreferrer"
               aria-label="Facebook"
-              className="w-12 h-12 rounded-full bg-white/[0.04] hover:bg-[#C8A15A] border border-[#C8A15A]/25 hover:border-[#C8A15A] text-[#C8A15A] hover:text-[#070D0C] flex items-center justify-center transition-all duration-300 hover:-translate-y-0.5"
+              className="w-12 h-12 rounded-full bg-[var(--bg-surface-subtle)] hover:bg-[#C8A15A] border border-[var(--border-gold-strong)] hover:border-[#C8A15A] text-[var(--accent-gold)] hover:text-[#070D0C] flex items-center justify-center transition-[background-color,border-color,color,transform] duration-250 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A15A]"
             >
               <svg
                 viewBox="0 0 24 24"

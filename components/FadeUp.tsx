@@ -24,14 +24,16 @@ export default function FadeUp({
 
     const observer = new IntersectionObserver(
       (entries, obs) => {
-        entries.forEach((entry) => {
+        for (const entry of entries) {
           if (entry.isIntersecting) {
             setIsVisible(true);
             obs.unobserve(entry.target);
+            obs.disconnect();
+            break;
           }
-        });
+        }
       },
-      { root: null, rootMargin: "0px", threshold: 0.15 }
+      { root: null, rootMargin: "0px", threshold: 0.12 }
     );
 
     observer.observe(element);

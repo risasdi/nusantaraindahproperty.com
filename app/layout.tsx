@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Cinzel, Montserrat } from "next/font/google";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
@@ -6,7 +6,7 @@ import PropertyChatBot from "@/components/PropertyChatBot";
 import PublicChrome from "@/components/PublicChrome";
 import MetaPixel from "@/components/MetaPixel";
 import AnalyticsPageTracker from "@/components/AnalyticsPageTracker";
-import { getSiteSettings } from "@/lib/site-settings";
+import { getSiteSettings, SITE_URL } from "@/lib/site-settings";
 import "./globals.css";
 
 const cinzel = Cinzel({
@@ -24,23 +24,43 @@ const montserrat = Montserrat({
   display: "swap",
 });
 
+export const viewport: Viewport = {
+  themeColor: "#070D0C",
+};
+
 export async function generateMetadata(): Promise<Metadata> {
   const settings = await getSiteSettings();
   const title = settings.company_name;
-  const description = `${settings.company_name} menyediakan hunian premium, vila, dan properti investasi yang elegan dan strategis.`;
+  const description = `${settings.company_name} menyediakan hunian premium, vila, dan properti investasi yang elegan dan strategis dengan program KPR DP 0%.`;
+  const defaultOgImage =
+    "/images/Cluster-Sukamukti-Islamic-type45/Tampak-Depan-Rumah.png";
 
   return {
+    metadataBase: new URL(SITE_URL),
     title,
     description,
+    alternates: {
+      canonical: "/",
+    },
     openGraph: {
       title,
       description,
+      url: "/",
+      siteName: settings.company_name,
+      locale: "id_ID",
       images: [
         {
-          url: "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80",
+          url: defaultOgImage,
+          alt: `${settings.company_name} - Hunian Premium & KPR DP 0%`,
         },
       ],
       type: "website",
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: [defaultOgImage],
     },
     icons: {
       icon: [
@@ -65,11 +85,22 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
+// Synchronous pre-paint script to apply persisted theme without FOUC (defaults to Dark Mode)
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("nip_theme");var next=(t==="light"||t==="dark")?t:"dark";var r=document.documentElement;r.setAttribute("data-theme",next);r.classList.remove("dark","light");r.classList.add(next);var m=document.querySelector('meta[name="theme-color"]');if(m){m.setAttribute("content",next==="light"?"#F8F7F4":"#070D0C");}}catch(e){}})();`;
+
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   const settings = await getSiteSettings();
 
   return (
-    <html lang="id" className={`${cinzel.variable} ${montserrat.variable}`}>
+    <html
+      lang="id"
+      data-theme="dark"
+      className={`dark ${cinzel.variable} ${montserrat.variable}`}
+      suppressHydrationWarning
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body>
         <MetaPixel />
         <AnalyticsPageTracker />

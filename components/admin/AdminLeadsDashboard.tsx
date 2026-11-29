@@ -1,13 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { LEAD_STATUSES, type DbLead } from "@/lib/admin-constants";
 import { formatDateTimeWIB } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
 import { useAdminActions } from "./AdminShell";
+import AdminModalPortal from "./AdminModalPortal";
 import {
   AwardIcon,
+  BellIcon,
   CalendarIcon,
+  MessageSquareIcon,
   SearchIcon,
   SparklesIcon,
   TrashIcon,
@@ -15,45 +20,20 @@ import {
   WhatsAppIcon,
 } from "./AdminIcons";
 
-export const LEAD_STATUSES = [
-  "Baru",
-  "Dihubungi",
-  "Survei",
-  "Closing",
-  "Batal",
-] as const;
-
-export type LeadStatus = (typeof LEAD_STATUSES)[number];
-
-export interface DbLead {
-  id: string;
-  name: string;
-  whatsapp: string;
-  property_id: string | null;
-  property_title: string | null;
-  message: string | null;
-  source: string | null;
-  status: string;
-  created_at: string;
-  assigned_to?: string | null;
-  sales_id?: string | null;
-  user_id?: string | null;
-}
-
 function getStatusSelectClasses(status: string): string {
   switch (status) {
     case "Baru":
-      return "bg-sky-500/15 text-sky-200 border-sky-400/35 focus:border-sky-300";
+      return "adm-badge-sky";
     case "Dihubungi":
-      return "bg-amber-500/15 text-amber-200 border-amber-400/35 focus:border-amber-300";
+      return "adm-badge-amber";
     case "Survei":
-      return "bg-indigo-500/15 text-indigo-200 border-indigo-400/35 focus:border-indigo-300";
+      return "adm-badge-indigo";
     case "Closing":
-      return "bg-emerald-500/15 text-emerald-200 border-emerald-400/35 focus:border-emerald-300";
+      return "adm-badge-emerald";
     case "Batal":
-      return "bg-rose-500/15 text-rose-200 border-rose-400/35 focus:border-rose-300";
+      return "adm-badge-rose";
     default:
-      return "bg-white/[0.06] text-white/80 border-white/15";
+      return "bg-[var(--adm-surface-subtle)] text-[var(--adm-text)] border-[var(--adm-border)]";
   }
 }
 
@@ -75,19 +55,23 @@ function buildWhatsAppUrl(lead: DbLead): string {
 interface AdminLeadsDashboardProps {
   initialLeads: DbLead[];
   initialError: string | null;
+  initialStatusFilter?: string;
+  viewMode?: "all" | "inbox";
 }
 
 export default function AdminLeadsDashboard({
   initialLeads,
   initialError,
+  initialStatusFilter = "all",
+  viewMode = "all",
 }: AdminLeadsDashboardProps) {
   const router = useRouter();
-  const { permissions } = useAdminActions();
+  const { permissions, globalSearch } = useAdminActions();
   const { canUpdateLeads, canDeleteLeads } = permissions;
 
   const [leads, setLeads] = useState<DbLead[]>(initialLeads);
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<string>(initialStatusFilter);
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DbLead | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -195,11 +179,13 @@ export default function AdminLeadsDashboard({
   // KPI metrics
   const totalLeads = leads.length;
   const newLeads = leads.filter((l) => l.status === "Baru").length;
-  const surveyLeads = leads.filter((l) => l.status === "Survei").length;
+  const inProgressLeads = leads.filter(
+    (l) => l.status === "Dihubungi" || l.status === "Survei"
+  ).length;
   const closingLeads = leads.filter((l) => l.status === "Closing").length;
 
-  // Filtering
-  const normalizedQuery = searchQuery.trim().toLowerCase();
+  // Filtering (combines local search + global topbar search)
+  const normalizedQuery = (searchQuery || globalSearch).trim().toLowerCase();
   const filteredLeads = leads.filter((lead) => {
     const matchesStatus =
       statusFilter === "all" || lead.status === statusFilter;
@@ -213,16 +199,103 @@ export default function AdminLeadsDashboard({
     return matchesStatus && matchesSearch;
   });
 
+  const isInboxView = viewMode === "inbox";
+  const isViewingInboxNew = isInboxView || statusFilter === "Baru";
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {/* Contextual Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="font-sans text-lg sm:text-xl font-bold text-[var(--adm-text)] leading-tight">
+              {isInboxView ? "Pesan Masuk" : "Leads & Klien CRM"}
+            </h1>
+            {isInboxView && newLeads > 0 && (
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold tabular-nums adm-badge-sky border">
+                {newLeads} belum dibalas
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-[var(--adm-text-muted)] mt-0.5">
+            {isInboxView
+              ? "Daftar pesan dan pertanyaan baru dari calon pembeli yang belum dibalas."
+              : "Pantau seluruh calon pembeli, perbarui status follow-up, dan hubungi langsung via WhatsApp."}
+          </p>
+        </div>
+
+        {isInboxView ? (
+          <Link
+            href="/admin/leads"
+            prefetch={true}
+            className="inline-flex items-center justify-center h-9 px-3.5 rounded-xl border border-[var(--adm-border)] bg-[var(--adm-surface)] hover:bg-[var(--adm-surface-hover)] text-xs font-semibold text-[var(--adm-text-secondary)] hover:text-[var(--adm-text)] transition-colors self-start sm:self-auto"
+          >
+            Lihat Semua Leads ({totalLeads})
+          </Link>
+        ) : (
+          statusFilter === "Baru" && (
+            <button
+              type="button"
+              onClick={() => setStatusFilter("all")}
+              className="inline-flex items-center justify-center h-9 px-3.5 rounded-xl border border-[var(--adm-border)] bg-[var(--adm-surface)] hover:bg-[var(--adm-surface-hover)] text-xs font-semibold text-[var(--adm-text-secondary)] hover:text-[var(--adm-text)] transition-colors cursor-pointer self-start sm:self-auto"
+            >
+              Tampilkan Semua Leads ({totalLeads})
+            </button>
+          )
+        )}
+      </div>
+
+      {/* Contextual Banner when opened from Pesan Masuk (?view=inbox) or filtered to Baru */}
+      {isViewingInboxNew && (
+        <div className="rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 adm-badge-sky">
+          <div className="flex items-center gap-2.5 text-xs sm:text-sm font-medium">
+            {isInboxView ? (
+              <MessageSquareIcon className="w-4 h-4 shrink-0" />
+            ) : (
+              <BellIcon className="w-4 h-4 shrink-0" />
+            )}
+            <span>
+              {isInboxView ? (
+                <>
+                  Menampilkan <strong>Pesan Masuk (Status Baru)</strong> — segera
+                  balas via WhatsApp lalu ubah status ke{" "}
+                  <strong>Dihubungi</strong> atau <strong>Survei</strong>.
+                </>
+              ) : (
+                <>
+                  Filter aktif: <strong>Leads Baru</strong> — segera tindak
+                  lanjuti via WhatsApp lalu ubah status ke{" "}
+                  <strong>Dihubungi</strong> atau <strong>Survei</strong>.
+                </>
+              )}
+            </span>
+          </div>
+          {isInboxView ? (
+            <Link
+              href="/admin/leads"
+              prefetch={true}
+              className="text-xs font-bold underline underline-offset-2 hover:opacity-80 shrink-0"
+            >
+              Lihat Semua Leads
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setStatusFilter("all")}
+              className="text-xs font-bold underline underline-offset-2 hover:opacity-80 cursor-pointer shrink-0"
+            >
+              Lihat Semua
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Feedback Banner */}
       {feedback && (
         <div
           role="status"
-          className={`rounded-2xl px-5 py-3.5 flex items-center justify-between gap-4 border text-sm font-medium ${
-            feedback.type === "success"
-              ? "bg-emerald-500/15 border-emerald-400/35 text-emerald-100"
-              : "bg-rose-500/15 border-rose-400/35 text-rose-100"
+          className={`rounded-2xl px-4 py-3 flex items-center justify-between gap-4 border text-xs sm:text-sm font-medium ${
+            feedback.type === "success" ? "adm-badge-emerald" : "adm-badge-rose"
           }`}
         >
           <span>{feedback.message}</span>
@@ -236,170 +309,228 @@ export default function AdminLeadsDashboard({
         </div>
       )}
 
-      {/* Row 1: 4 Dark Glass KPI Stat Cards */}
+      {/* Row 1: 4 Dashboard-Style KPI Stat Cards */}
       <section
         aria-label="Ringkasan statistik leads"
-        className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 sm:gap-5"
+        className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
       >
-        <div className="bg-[#0B1513] rounded-2xl p-5 border border-[#C8A15A]/18 hover:border-[#C8A15A]/38 transition">
-          <div className="flex items-start justify-between gap-3">
+        <div className="rounded-2xl bg-[var(--adm-surface)] border border-[var(--adm-border)] overflow-hidden flex flex-col justify-between">
+          <div className="p-4 flex items-start justify-between gap-3">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-white/55">
+              <p className="text-xs font-medium text-[var(--adm-text-muted)]">
                 Total Leads
               </p>
-              <p className="text-3xl font-sans font-bold text-white mt-2">
+              <p className="text-2xl font-sans font-bold tracking-tight tabular-nums text-[var(--adm-text)] mt-1.5">
                 {totalLeads}
               </p>
             </div>
-            <div className="w-11 h-11 rounded-xl bg-[#C8A15A]/15 border border-[#C8A15A]/30 text-[#C8A15A] flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl adm-badge-gold border flex items-center justify-center shrink-0">
               <UsersIcon className="w-5 h-5" />
             </div>
           </div>
-          <p className="text-xs text-white/50 mt-3 pt-3 border-t border-white/10">
-            Seluruh calon buyer yang masuk dari website
-          </p>
+          <div className="px-4 py-2.5 bg-[var(--adm-surface-subtle)] border-t border-[var(--adm-border)] flex items-center justify-between text-[11px]">
+            <span className="text-[var(--adm-text-muted)]">
+              Seluruh calon pembeli
+            </span>
+            <button
+              type="button"
+              onClick={() => setStatusFilter("all")}
+              className="font-medium text-[var(--adm-text-secondary)] hover:text-[var(--adm-primary)] cursor-pointer"
+            >
+              Semua &rarr;
+            </button>
+          </div>
         </div>
 
-        <div className="bg-[#0B1513] rounded-2xl p-5 border border-[#C8A15A]/18 hover:border-[#C8A15A]/38 transition">
-          <div className="flex items-start justify-between gap-3">
+        <div className="rounded-2xl bg-[var(--adm-surface)] border border-[var(--adm-border)] overflow-hidden flex flex-col justify-between">
+          <div className="p-4 flex items-start justify-between gap-3">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-white/55">
-                Leads Baru
+              <p className="text-xs font-medium text-[var(--adm-text-muted)]">
+                Baru / Menunggu
               </p>
-              <p className="text-3xl font-sans font-bold text-sky-400 mt-2">
+              <p className="text-2xl font-sans font-bold tracking-tight tabular-nums text-[var(--adm-text)] mt-1.5">
                 {newLeads}
               </p>
             </div>
-            <div className="w-11 h-11 rounded-xl bg-sky-500/15 border border-sky-400/25 text-sky-300 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl adm-badge-sky border flex items-center justify-center shrink-0">
               <SparklesIcon className="w-5 h-5" />
             </div>
           </div>
-          <p className="text-xs text-white/50 mt-3 pt-3 border-t border-white/10">
-            Menunggu respon pertama tim marketing
-          </p>
+          <div className="px-4 py-2.5 bg-[var(--adm-surface-subtle)] border-t border-[var(--adm-border)] flex items-center justify-between text-[11px]">
+            <span className="font-semibold text-[var(--adm-trend-fg)]">
+              Perlu respon cepat
+            </span>
+            <button
+              type="button"
+              onClick={() => setStatusFilter("Baru")}
+              className="font-medium text-[var(--adm-text-secondary)] hover:text-[var(--adm-primary)] cursor-pointer"
+            >
+              Filter &rarr;
+            </button>
+          </div>
         </div>
 
-        <div className="bg-[#0B1513] rounded-2xl p-5 border border-[#C8A15A]/18 hover:border-[#C8A15A]/38 transition">
-          <div className="flex items-start justify-between gap-3">
+        <div className="rounded-2xl bg-[var(--adm-surface)] border border-[var(--adm-border)] overflow-hidden flex flex-col justify-between">
+          <div className="p-4 flex items-start justify-between gap-3">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-white/55">
-                Jadwal Survei
+              <p className="text-xs font-medium text-[var(--adm-text-muted)]">
+                Diproses
               </p>
-              <p className="text-3xl font-sans font-bold text-indigo-300 mt-2">
-                {surveyLeads}
+              <p className="text-2xl font-sans font-bold tracking-tight tabular-nums text-[var(--adm-text)] mt-1.5">
+                {inProgressLeads}
               </p>
             </div>
-            <div className="w-11 h-11 rounded-xl bg-indigo-500/15 border border-indigo-400/25 text-indigo-300 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl adm-badge-indigo border flex items-center justify-center shrink-0">
               <CalendarIcon className="w-5 h-5" />
             </div>
           </div>
-          <p className="text-xs text-white/50 mt-3 pt-3 border-t border-white/10">
-            Calon pembeli dalam tahap survei lokasi
-          </p>
+          <div className="px-4 py-2.5 bg-[var(--adm-surface-subtle)] border-t border-[var(--adm-border)] flex items-center justify-between text-[11px]">
+            <span className="text-[var(--adm-text-muted)]">
+              Dihubungi &amp; jadwal survei
+            </span>
+            <button
+              type="button"
+              onClick={() => setStatusFilter("Survei")}
+              className="font-medium text-[var(--adm-text-secondary)] hover:text-[var(--adm-primary)] cursor-pointer"
+            >
+              Survei &rarr;
+            </button>
+          </div>
         </div>
 
-        <div className="bg-[#0B1513] rounded-2xl p-5 border border-[#C8A15A]/18 hover:border-[#C8A15A]/38 transition">
-          <div className="flex items-start justify-between gap-3">
+        <div className="rounded-2xl bg-[var(--adm-surface)] border border-[var(--adm-border)] overflow-hidden flex flex-col justify-between">
+          <div className="p-4 flex items-start justify-between gap-3">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-white/55">
+              <p className="text-xs font-medium text-[var(--adm-text-muted)]">
                 Closing
               </p>
-              <p className="text-3xl font-sans font-bold text-emerald-400 mt-2">
+              <p className="text-2xl font-sans font-bold tracking-tight tabular-nums text-[var(--adm-text)] mt-1.5">
                 {closingLeads}
               </p>
             </div>
-            <div className="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-400/25 text-emerald-300 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl adm-badge-emerald border flex items-center justify-center shrink-0">
               <AwardIcon className="w-5 h-5" />
             </div>
           </div>
-          <p className="text-xs text-white/50 mt-3 pt-3 border-t border-white/10">
-            Transaksi berhasil ditutup
-          </p>
+          <div className="px-4 py-2.5 bg-[var(--adm-surface-subtle)] border-t border-[var(--adm-border)] flex items-center justify-between text-[11px]">
+            <span className="font-semibold text-[var(--adm-trend-fg)] tabular-nums">
+              {totalLeads > 0
+                ? `${Math.round((closingLeads / totalLeads) * 100)}% rasio closing`
+                : "0% closing"}
+            </span>
+            <button
+              type="button"
+              onClick={() => setStatusFilter("Closing")}
+              className="font-medium text-[var(--adm-text-secondary)] hover:text-[var(--adm-primary)] cursor-pointer"
+            >
+              Filter &rarr;
+            </button>
+          </div>
         </div>
       </section>
 
-      {/* Row 2: Dark Leads CRM Table */}
-      <section className="bg-[#0B1513] rounded-2xl border border-white/10 overflow-hidden">
-        <div className="p-5 border-b border-white/10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h2 className="font-sans text-lg font-bold text-white">
-                Daftar Leads &amp; Pesan Masuk
-              </h2>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#C8A15A]/15 text-[#E6C98F] border border-[#C8A15A]/30">
-                {filteredLeads.length} lead
+      {/* Row 2: Modern Leads CRM Table with Pill Filters */}
+      <section className="rounded-2xl bg-[var(--adm-surface)] border border-[var(--adm-border)] overflow-hidden">
+        <div className="p-5 border-b border-[var(--adm-border)] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5">
+          {/* Status Filter Pills */}
+          <div
+            role="tablist"
+            aria-label="Filter status leads"
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={statusFilter === "all"}
+              onClick={() => setStatusFilter("all")}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                statusFilter === "all"
+                  ? "bg-[var(--adm-primary)] text-[var(--adm-primary-fg)]"
+                  : "bg-[var(--adm-surface-subtle)] text-[var(--adm-text-secondary)] border border-[var(--adm-border)] hover:text-[var(--adm-text)]"
+              }`}
+            >
+              <span>Semua</span>
+              <span
+                className={`tabular-nums text-[11px] ${
+                  statusFilter === "all"
+                    ? "opacity-85"
+                    : "text-[var(--adm-text-muted)]"
+                }`}
+              >
+                {totalLeads}
               </span>
-            </div>
-            <p className="text-xs text-white/50 mt-0.5">
-              Pantau minat calon buyer, perbarui status follow-up, dan hubungi
-              langsung via WhatsApp.
-            </p>
+            </button>
+
+            {LEAD_STATUSES.map((status) => {
+              const active = statusFilter === status;
+              const count = leads.filter((l) => l.status === status).length;
+              return (
+                <button
+                  key={status}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setStatusFilter(status)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                    active
+                      ? "bg-[var(--adm-primary)] text-[var(--adm-primary-fg)]"
+                      : "bg-[var(--adm-surface-subtle)] text-[var(--adm-text-secondary)] border border-[var(--adm-border)] hover:text-[var(--adm-text)]"
+                  }`}
+                >
+                  <span>{status}</span>
+                  <span
+                    className={`tabular-nums text-[11px] ${
+                      active ? "opacity-85" : "text-[var(--adm-text-muted)]"
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-            {/* Search Input */}
-            <div className="relative flex-1 sm:w-64">
-              <SearchIcon className="w-4 h-4 text-white/40 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="search"
-                placeholder="Cari nama, WA, atau properti..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full h-10 pl-10 pr-3.5 rounded-xl border border-white/15 bg-[#070D0C] text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#C8A15A] focus:ring-2 focus:ring-[#C8A15A]/20 transition"
-              />
-            </div>
-
-            {/* Status Filter */}
-            <select
-              aria-label="Filter status leads"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="h-10 px-3.5 rounded-xl border border-white/15 bg-[#070D0C] text-sm font-medium text-white focus:outline-none focus:border-[#C8A15A] focus:ring-2 focus:ring-[#C8A15A]/20 transition cursor-pointer"
-            >
-              <option value="all" className="bg-[#0A1412] text-white">
-                Semua Status ({totalLeads})
-              </option>
-              {LEAD_STATUSES.map((status) => (
-                <option
-                  key={status}
-                  value={status}
-                  className="bg-[#0A1412] text-white"
-                >
-                  {status} ({leads.filter((l) => l.status === status).length})
-                </option>
-              ))}
-            </select>
+          {/* Search Input */}
+          <div className="relative w-full lg:w-64 shrink-0">
+            <SearchIcon className="w-4 h-4 text-[var(--adm-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              placeholder="Cari nama, WA, atau properti..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full h-9 pl-9 pr-3 rounded-xl border border-[var(--adm-border)] bg-[var(--adm-input-bg)] text-xs sm:text-sm text-[var(--adm-text)] placeholder:text-[var(--adm-text-muted)] focus:outline-none focus:border-[#C8A15A] focus:ring-2 focus:ring-[#C8A15A]/20 transition-colors"
+            />
           </div>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-[#0F1D1A] border-b border-white/10 text-white/55 text-[11px] uppercase tracking-wider">
-                <th className="py-3.5 px-5 font-semibold">Tanggal</th>
-                <th className="py-3.5 px-4 font-semibold">Nama &amp; No. WA</th>
-                <th className="py-3.5 px-4 font-semibold">Minat Properti</th>
-                <th className="py-3.5 px-4 font-semibold">Pesan</th>
-                <th className="py-3.5 px-4 font-semibold">Status</th>
-                <th className="py-3.5 px-5 font-semibold text-right">Aksi</th>
+              <tr className="bg-[var(--adm-surface-subtle)] border-b border-[var(--adm-border)] text-[var(--adm-text-muted)] text-[11px] uppercase tracking-wider">
+                <th className="py-3 px-5 font-semibold">Tanggal</th>
+                <th className="py-3 px-4 font-semibold">Nama &amp; No. WA</th>
+                <th className="py-3 px-4 font-semibold">Minat Properti</th>
+                <th className="py-3 px-4 font-semibold">Pesan</th>
+                <th className="py-3 px-4 font-semibold">Status</th>
+                <th className="py-3 px-5 font-semibold text-right">Aksi</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/8 text-sm">
+            <tbody className="divide-y divide-[var(--adm-border)] text-sm">
               {filteredLeads.length === 0 ? (
                 <tr>
                   <td
                     colSpan={6}
-                    className="py-16 px-6 text-center text-white/55"
+                    className="py-16 px-6 text-center text-[var(--adm-text-muted)]"
                   >
-                    <p className="font-semibold text-white/85">
+                    <p className="font-semibold text-[var(--adm-text)]">
                       {leads.length === 0
                         ? "Belum ada leads yang masuk"
                         : "Tidak ada leads yang cocok dengan filter"}
                     </p>
-                    <p className="text-xs text-white/50 mt-1">
+                    <p className="text-xs text-[var(--adm-text-muted)] mt-1">
                       {leads.length === 0
                         ? "Leads baru dari formulir Homepage dan halaman Detail Properti akan otomatis muncul di sini."
-                        : "Coba ubah kata kunci pencarian atau filter status."}
+                        : "Coba ubah kata kunci pencarian atau pilih tab status lainnya."}
                     </p>
                   </td>
                 </tr>
@@ -410,46 +541,48 @@ export default function AdminLeadsDashboard({
                   return (
                     <tr
                       key={lead.id}
-                      className="hover:bg-white/[0.03] transition-colors align-top"
+                      className="hover:bg-[var(--adm-surface-subtle)]/70 transition-colors align-top"
                     >
                       {/* Tanggal & Source */}
-                      <td className="py-4 px-5 whitespace-nowrap">
-                        <p className="text-xs font-semibold text-white/85">
+                      <td className="py-3.5 px-5 whitespace-nowrap">
+                        <p className="text-xs font-semibold tabular-nums text-[var(--adm-text)]">
                           {formatDateTimeWIB(lead.created_at)}
                         </p>
-                        <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/10 text-[10px] font-semibold text-white/60">
+                        <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-[var(--adm-surface-subtle)] border border-[var(--adm-border)] text-[10px] font-semibold text-[var(--adm-text-muted)]">
                           {lead.source || "Website"}
                         </span>
                       </td>
 
                       {/* Nama & No. WA */}
-                      <td className="py-4 px-4 whitespace-nowrap">
-                        <p className="font-semibold text-white">{lead.name}</p>
-                        <p className="text-xs text-[#C8A15A] font-mono mt-0.5">
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <p className="font-semibold text-[var(--adm-text)]">
+                          {lead.name}
+                        </p>
+                        <p className="text-xs text-[var(--adm-gold)] font-mono mt-0.5 tabular-nums">
                           {lead.whatsapp}
                         </p>
                       </td>
 
                       {/* Minat Properti */}
-                      <td className="py-4 px-4">
-                        <p className="font-medium text-white/90 min-w-[160px] max-w-[220px]">
+                      <td className="py-3.5 px-4">
+                        <p className="text-xs sm:text-sm font-medium text-[var(--adm-text-secondary)] min-w-[160px] max-w-[220px]">
                           {lead.property_title || "General Inquiry"}
                         </p>
                       </td>
 
                       {/* Pesan */}
-                      <td className="py-4 px-4">
-                        <p className="text-xs text-white/70 leading-relaxed min-w-[200px] max-w-[300px] whitespace-pre-line">
+                      <td className="py-3.5 px-4">
+                        <p className="text-xs text-[var(--adm-text-secondary)] leading-relaxed min-w-[200px] max-w-[300px] whitespace-pre-line">
                           {lead.message?.trim() || (
-                            <span className="text-white/35 italic">
+                            <span className="text-[var(--adm-text-muted)] italic">
                               Tidak ada pesan tambahan
                             </span>
                           )}
                         </p>
                       </td>
 
-                      {/* Inline Status Select (editable) or Static Badge (read-only) */}
-                      <td className="py-4 px-4 whitespace-nowrap">
+                      {/* Inline Status Select */}
+                      <td className="py-3.5 px-4 whitespace-nowrap">
                         {canUpdateLeads ? (
                           <select
                             aria-label={`Ubah status ${lead.name}`}
@@ -458,23 +591,19 @@ export default function AdminLeadsDashboard({
                             onChange={(e) =>
                               handleStatusChange(lead, e.target.value)
                             }
-                            className={`h-9 px-3 rounded-lg border text-xs font-semibold transition cursor-pointer disabled:opacity-60 focus:outline-none ${getStatusSelectClasses(
+                            className={`h-8 px-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 focus:outline-none ${getStatusSelectClasses(
                               lead.status
                             )}`}
                           >
                             {LEAD_STATUSES.map((status) => (
-                              <option
-                                key={status}
-                                value={status}
-                                className="bg-[#0A1412] text-white"
-                              >
+                              <option key={status} value={status}>
                                 {status}
                               </option>
                             ))}
                           </select>
                         ) : (
                           <span
-                            className={`inline-flex items-center px-3 py-1.5 rounded-lg border text-xs font-semibold ${getStatusSelectClasses(
+                            className={`inline-flex items-center px-2.5 py-1 rounded-lg border text-xs font-semibold ${getStatusSelectClasses(
                               lead.status
                             )}`}
                           >
@@ -484,26 +613,26 @@ export default function AdminLeadsDashboard({
                       </td>
 
                       {/* Actions */}
-                      <td className="py-4 px-5 whitespace-nowrap text-right">
+                      <td className="py-3.5 px-5 whitespace-nowrap text-right">
                         <div className="inline-flex items-center gap-1.5">
                           <a
                             href={buildWhatsAppUrl(lead)}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] !text-white text-xs font-semibold transition"
+                            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-semibold transition-colors"
                           >
                             <WhatsAppIcon className="w-3.5 h-3.5 text-white shrink-0" />
-                            <span className="text-white">Chat WA</span>
+                            <span>Chat WA</span>
                           </a>
                           {canDeleteLeads && (
                             <button
                               type="button"
                               onClick={() => setDeleteTarget(lead)}
                               title="Hapus lead"
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/15 border border-rose-400/25 text-rose-200 text-xs font-semibold hover:bg-rose-500/25 transition cursor-pointer"
+                              aria-label={`Hapus lead ${lead.name}`}
+                              className="inline-flex items-center justify-center w-8 h-8 rounded-lg adm-badge-rose border hover:opacity-85 transition-opacity cursor-pointer"
                             >
                               <TrashIcon className="w-3.5 h-3.5" />
-                              <span>Hapus</span>
                             </button>
                           )}
                         </div>
@@ -515,52 +644,68 @@ export default function AdminLeadsDashboard({
             </tbody>
           </table>
         </div>
+
+        <div className="px-5 py-3 bg-[var(--adm-surface-subtle)] border-t border-[var(--adm-border)] flex items-center justify-between text-xs text-[var(--adm-text-muted)]">
+          <span className="tabular-nums">
+            Menampilkan {filteredLeads.length} dari {totalLeads} leads
+          </span>
+          {(statusFilter !== "all" || searchQuery) && (
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter("all");
+                setSearchQuery("");
+              }}
+              className="font-semibold text-[var(--adm-primary)] hover:underline cursor-pointer"
+            >
+              Reset Filter
+            </button>
+          )}
+        </div>
       </section>
 
-      {/* Delete Confirmation Modal (Escape + backdrop click to close) */}
-      {deleteTarget && (
-        <div
-          className="fixed inset-0 z-[9999] bg-black/75 backdrop-blur-xs overflow-y-auto"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Konfirmasi hapus lead"
-          onClick={() => !deleting && setDeleteTarget(null)}
-        >
-          <div className="flex min-h-full items-center justify-center px-4 py-8">
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="bg-[#0B1513] w-full max-w-md rounded-2xl p-6 shadow-2xl border border-[#C8A15A]/25"
-            >
-              <h3 className="font-sans text-lg font-bold text-white">
-                Hapus Data Lead?
-              </h3>
-              <p className="text-sm text-white/65 mt-2 leading-relaxed">
-                Anda yakin ingin menghapus data lead atas nama{" "}
-                <strong className="text-white">{deleteTarget.name}</strong>?
-                Tindakan ini tidak dapat dibatalkan.
-              </p>
-              <div className="mt-6 flex items-center justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => setDeleteTarget(null)}
-                  disabled={deleting}
-                  className="px-4 py-2 rounded-full border border-white/15 bg-white/[0.04] text-sm font-semibold text-white/80 hover:bg-white/[0.1] cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmDelete}
-                  disabled={deleting}
-                  className="px-5 py-2 rounded-full bg-rose-600 text-white text-sm font-bold hover:bg-rose-500 disabled:opacity-60 cursor-pointer"
-                >
-                  {deleting ? "Menghapus..." : "Ya, Hapus"}
-                </button>
-              </div>
+      {/* Delete Confirmation Modal (Portaled to document.body at z-[100]) */}
+      <AdminModalPortal
+        open={Boolean(deleteTarget)}
+        ariaLabel="Konfirmasi hapus lead"
+        onBackdropClick={() => !deleting && setDeleteTarget(null)}
+      >
+        {deleteTarget && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[var(--adm-surface)] w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl p-6 shadow-2xl border border-[var(--adm-border)]"
+          >
+            <h3 className="font-sans text-lg font-bold text-[var(--adm-text)]">
+              Hapus Data Lead?
+            </h3>
+            <p className="text-sm text-[var(--adm-text-secondary)] mt-2 leading-relaxed">
+              Anda yakin ingin menghapus data lead atas nama{" "}
+              <strong className="text-[var(--adm-text)]">
+                {deleteTarget.name}
+              </strong>
+              ? Tindakan ini tidak dapat dibatalkan.
+            </p>
+            <div className="mt-6 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                disabled={deleting}
+                className="h-9 px-4 rounded-xl border border-[var(--adm-border)] bg-[var(--adm-surface)] hover:bg-[var(--adm-surface-hover)] text-xs sm:text-sm font-semibold text-[var(--adm-text-secondary)] hover:text-[var(--adm-text)] transition-colors cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                disabled={deleting}
+                className="h-9 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-semibold disabled:opacity-60 transition-colors cursor-pointer"
+              >
+                {deleting ? "Menghapus..." : "Ya, Hapus"}
+              </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </AdminModalPortal>
     </div>
   );
 }

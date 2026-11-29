@@ -1,17 +1,19 @@
 "use client";
 
-import { Fragment, useEffect, useState, type MouseEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type MouseEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { trackEvent as trackAnalyticsEvent } from "@/lib/analytics";
 import { trackEvent as trackMetaEvent } from "@/lib/meta-pixel";
+import { ThemeToggleButton } from "@/components/ThemeProvider";
 
 const NAV_ITEMS = [
   { label: "Beranda", href: "/#home", sectionId: "home" },
   { label: "Properti", href: "/#catalog", sectionId: "catalog" },
-  { label: "Info KPR", href: "/kpr", sectionId: null },
   { label: "Tentang Kami", href: "/#about", sectionId: "about" },
+  { label: "FAQ", href: "/#faq", sectionId: "faq" },
+  { label: "Info KPR", href: "/kpr", sectionId: null },
 ] as const;
 
 export default function Navbar() {
@@ -21,21 +23,40 @@ export default function Navbar() {
   const [logoError, setLogoError] = useState(false);
   const [activeSection, setActiveSection] = useState<string>("home");
   const [scrolled, setScrolled] = useState(false);
+  const scrolledRef = useRef(false);
 
-  // Subtle dark glass intensification on scroll
+  // Subtle glass intensification on scroll (rAF-throttled, state updates only on boolean change)
   useEffect(() => {
-    const updateScroll = () => {
-      setScrolled(window.scrollY > 28);
+    let rafId: number | null = null;
+
+    const syncScrollState = () => {
+      rafId = null;
+      const nextScrolled = window.scrollY > 28;
+      if (nextScrolled !== scrolledRef.current) {
+        scrolledRef.current = nextScrolled;
+        setScrolled(nextScrolled);
+      }
     };
-    updateScroll();
-    window.addEventListener("scroll", updateScroll, { passive: true });
-    return () => window.removeEventListener("scroll", updateScroll);
+
+    const onScroll = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(syncScrollState);
+    };
+
+    syncScrollState();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
   }, [pathname]);
 
   // Lock body scroll and listen for Escape key when mobile overlay is open
   useEffect(() => {
-    document.body.style.overflow = menuOpen ? "hidden" : "";
     if (!menuOpen) return;
+    document.body.style.overflow = "hidden";
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -50,7 +71,7 @@ export default function Navbar() {
     };
   }, [menuOpen]);
 
-  // Scroll-spy for homepage sections
+  // Scroll-spy for homepage sections via IntersectionObserver (zero layout thrashing)
   useEffect(() => {
     if (!isHome) return;
 
@@ -60,13 +81,13 @@ export default function Navbar() {
     const observer = new IntersectionObserver(
       (entries) => {
         let current = "";
-        entries.forEach((entry) => {
+        for (const entry of entries) {
           if (entry.isIntersecting) {
             current = entry.target.getAttribute("id") || "";
           }
-        });
+        }
         if (current) {
-          setActiveSection(current);
+          setActiveSection((prev) => (prev === current ? prev : current));
         }
       },
       { rootMargin: "-20% 0px -55% 0px" }
@@ -84,6 +105,7 @@ export default function Navbar() {
   };
 
   const closeMenu = () => {
+    if (!menuOpen) return;
     setMenuOpen(false);
     if (typeof document !== "undefined") {
       document.body.style.overflow = "";
@@ -157,6 +179,7 @@ export default function Navbar() {
                   alt="Nusantara Indah Property"
                   width={4426}
                   height={1327}
+                  sizes="140px"
                   priority
                   className="nav-logo"
                   onError={() => setLogoError(true)}
@@ -167,39 +190,55 @@ export default function Navbar() {
             </Link>
           </div>
 
-          {/* Center: Floating Dark Glass Pill Navigation */}
+          {/* Center: Floating Adaptive Glass Pill Navigation */}
           <div className="nav-desktop">
             <ul className="nav-pill-container">
-              {NAV_ITEMS.map((item, idx) => (
-                <Fragment key={item.href}>
-                  <li>
-                    <Link
-                      href={item.href}
-                      className={
-                        isLinkActive(item.href, item.sectionId)
-                          ? "nav-pill-link active-link"
-                          : "nav-pill-link"
-                      }
-                      onClick={(e) => handleSectionNavigation(e, item.sectionId)}
-                    >
-                      {item.label}
-                    </Link>
-                  </li>
-                  {idx < NAV_ITEMS.length - 1 && (
-                    <li aria-hidden="true" className="nav-pill-dot">
-                      &bull;
+              {NAV_ITEMS.map((item, idx) => {
+                const nextItem = NAV_ITEMS[idx + 1];
+                const isBeforeStandalonePage =
+                  item.sectionId !== null && nextItem?.sectionId === null;
+
+                return (
+                  <Fragment key={item.href}>
+                    <li>
+                      <Link
+                        href={item.href}
+                        className={
+                          isLinkActive(item.href, item.sectionId)
+                            ? "nav-pill-link active-link"
+                            : "nav-pill-link"
+                        }
+                        onClick={(e) =>
+                          handleSectionNavigation(e, item.sectionId)
+                        }
+                      >
+                        {item.label}
+                      </Link>
                     </li>
-                  )}
-                </Fragment>
-              ))}
+                    {idx < NAV_ITEMS.length - 1 &&
+                      (isBeforeStandalonePage ? (
+                        <li
+                          aria-hidden="true"
+                          className="w-px h-3.5 bg-[var(--border-subtle)] mx-0.5 shrink-0"
+                        />
+                      ) : (
+                        <li aria-hidden="true" className="nav-pill-dot">
+                          &bull;
+                        </li>
+                      ))}
+                  </Fragment>
+                );
+              })}
             </ul>
           </div>
 
-          {/* Right: Solid Gold Pill CTA + Mobile Hamburger */}
+          {/* Right: Theme Toggle + Solid Gold Pill CTA + Mobile Hamburger */}
           <div className="nav-right">
+            <ThemeToggleButton />
+
             <Link
               href="/#contact"
-              className="nav-cta-pill"
+              className="nav-cta-pill focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A15A] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-page)]"
               onClick={handleContactClick}
             >
               Hubungi Agen
@@ -207,7 +246,7 @@ export default function Navbar() {
 
             <button
               type="button"
-              className={`hamburger-btn${menuOpen ? " active" : ""}`}
+              className={`hamburger-btn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A15A]${menuOpen ? " active" : ""}`}
               aria-label={
                 menuOpen ? "Tutup menu navigasi" : "Buka menu navigasi"
               }
@@ -232,6 +271,7 @@ export default function Navbar() {
         aria-modal="true"
         aria-label="Menu navigasi mobile"
         aria-hidden={!menuOpen}
+        inert={!menuOpen}
         className={`nav-mobile-overlay${menuOpen ? " active" : ""}`}
       >
         <div className="nav-mobile-header">
@@ -282,16 +322,17 @@ export default function Navbar() {
           </ul>
 
           <div className="nav-mobile-footer">
+            <ThemeToggleButton showLabel className="w-full justify-center py-2.5 h-11" />
             <Link
               href="/#contact"
               tabIndex={menuOpen ? 0 : -1}
-              className="nav-mobile-cta"
+              className="nav-mobile-cta focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A15A]"
               onClick={handleContactClick}
             >
               Hubungi Agen
             </Link>
             <p className="nav-mobile-note">
-              Dark Luxury Living &bull; Bandung
+              Nusantara Indah Property &bull; Bandung
             </p>
           </div>
         </div>

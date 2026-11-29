@@ -1,17 +1,19 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import PropertyDetailView from "@/components/PropertyDetailView";
-import { getPropertyDetailBySlug } from "@/lib/properties";
+import {
+  buildPropertyMetadata,
+  getPropertyDetailBySlug,
+} from "@/lib/properties";
 
 const SLUG = "taman-katapang-indah";
 
 export async function generateMetadata(): Promise<Metadata> {
   const property = await getPropertyDetailBySlug(SLUG);
+  if (property) return buildPropertyMetadata(property);
   return {
-    title:
-      property?.seoTitle ?? "Taman Indah Katapang | Nusantara Indah Property",
+    title: "Taman Indah Katapang | Nusantara Indah Property",
     description:
-      property?.seoDescription ??
       "Detail Taman Indah Katapang dari Nusantara Indah Property.",
   };
 }

@@ -8,6 +8,7 @@ import type { PropertyItem } from "@/data/properties";
 import {
   buildMarketingWhatsAppUrl,
   getSiteSettings,
+  SITE_URL,
 } from "@/lib/site-settings";
 
 interface PropertyDetailViewProps {
@@ -31,29 +32,73 @@ export default async function PropertyDetailView({
 
   const waHref = buildMarketingWhatsAppUrl(settings.whatsapp_number, waMessage);
 
+  const imageUrl = property.thumbnail.src.startsWith("http")
+    ? property.thumbnail.src
+    : `${SITE_URL}${property.thumbnail.src}`;
+
+  const propertyJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "RealEstateListing",
+    name: property.name,
+    description: property.description,
+    url: `${SITE_URL}${property.href}`,
+    image: [imageUrl],
+    offers: {
+      "@type": "Offer",
+      price: property.price,
+      priceCurrency: "IDR",
+      availability: isSold
+        ? "https://schema.org/SoldOut"
+        : "https://schema.org/InStock",
+      seller: {
+        "@type": "RealEstateAgent",
+        name: settings.company_name,
+      },
+    },
+    contentLocation: {
+      "@type": "Place",
+      name: property.location,
+    },
+  };
+
   return (
-    <div className="relative min-h-screen overflow-hidden bg-[#070D0C] text-white">
+    <div className="relative min-h-screen overflow-hidden bg-[var(--bg-page)] text-[var(--text-primary)]">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(propertyJsonLd) }}
+      />
       <PropertyViewTracker
         title={property.name}
         price={property.price}
         slug={property.slug}
       />
 
-      {/* Ambient Emerald + Nusantara Gold Radial Glows */}
+      {/* Ambient Emerald + Nusantara Gold Radial Glows (zero-blur radial gradient) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-16 left-[12%] h-[460px] w-[520px] rounded-full bg-[#063D36]/45 blur-[135px]"
+        className="pointer-events-none absolute -top-28 left-[4%] h-[600px] w-[680px] rounded-full"
+        style={{
+          background:
+            "radial-gradient(closest-side, var(--glow-emerald), transparent 72%)",
+        }}
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute top-[26%] right-[-6%] h-[400px] w-[480px] rounded-full bg-[#C8A15A]/20 blur-[140px]"
+        className="pointer-events-none absolute top-[18%] right-[-10%] h-[560px] w-[640px] rounded-full"
+        style={{
+          background:
+            "radial-gradient(closest-side, var(--glow-gold), transparent 72%)",
+        }}
       />
 
-      <main className="relative z-10 mx-auto max-w-[1280px] px-5 sm:px-8 pt-8 sm:pt-12 pb-20 sm:pb-24">
+      <main
+        id="main-content"
+        className="relative z-10 mx-auto max-w-[1280px] px-5 sm:px-8 pt-8 sm:pt-12 pb-20 sm:pb-24"
+      >
         {/* Back Pill Link */}
         <Link
           href={property.backHref}
-          className="inline-flex items-center gap-2 rounded-full bg-white/[0.04] hover:bg-white/[0.09] border border-white/14 hover:border-[#C8A15A]/50 px-4 py-2 text-xs font-medium text-white/80 hover:text-[#C8A15A] transition mb-7"
+          className="inline-flex items-center gap-2 rounded-full bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-subtle)] hover:border-[#C8A15A]/60 px-4 py-2 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent-gold)] transition-colors mb-7 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A15A]"
         >
           <span aria-hidden="true">&larr;</span>
           <span>{property.backLabel}</span>
@@ -68,39 +113,49 @@ export default async function PropertyDetailView({
             />
           </div>
 
-          <section className="lg:col-span-5 rounded-2xl bg-[#0B1513]/88 backdrop-blur-xl border border-[#C8A15A]/22 p-6 sm:p-8 shadow-[0_22px_55px_rgba(0,0,0,0.45)] flex flex-col">
+          <section
+            className="lg:col-span-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-gold)] p-6 sm:p-8 flex flex-col"
+            style={{ boxShadow: "var(--card-shadow)" }}
+          >
             {/* Label + Status Badge */}
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#C8A15A]">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--accent-gold)]">
                 {property.detailLabel}
               </span>
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[11px] font-bold uppercase tracking-[0.14em] ${
-                  isSold
-                    ? "bg-rose-500/20 border border-rose-400/45 text-rose-200"
-                    : "bg-[#C8A15A] text-[#070D0C]"
+                  isSold ? "border" : "bg-[#C8A15A] text-[#070D0C]"
                 }`}
+                style={
+                  isSold
+                    ? {
+                        backgroundColor: "var(--alert-error-bg)",
+                        borderColor: "var(--alert-error-border)",
+                        color: "var(--alert-error-text)",
+                      }
+                    : undefined
+                }
               >
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
-                    isSold ? "bg-rose-400" : "bg-[#070D0C]"
+                    isSold ? "bg-rose-500" : "bg-[#070D0C]"
                   }`}
                 />
                 <span>{isSold ? "TERJUAL" : "DIJUAL"}</span>
               </span>
             </div>
 
-            <h1 className="font-sans text-2xl sm:text-3xl font-bold tracking-tight text-white leading-tight">
+            <h1 className="font-sans text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-heading)] leading-tight text-balance">
               {property.detailTitle}
             </h1>
 
-            <p className="mt-3 flex items-center gap-2 text-sm text-white/70">
+            <p className="mt-3 flex items-center gap-2 text-sm text-[var(--text-secondary)]">
               <svg
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
                 strokeWidth={1.8}
-                className="w-4 h-4 text-[#C8A15A] shrink-0"
+                className="w-4 h-4 text-[var(--accent-gold)] shrink-0"
                 aria-hidden="true"
               >
                 <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
@@ -110,7 +165,7 @@ export default async function PropertyDetailView({
                 href={property.mapsUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="underline decoration-[#C8A15A]/50 underline-offset-4 hover:text-[#C8A15A] transition"
+                className="underline decoration-[#C8A15A]/60 underline-offset-4 hover:text-[var(--accent-gold)] transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A15A]"
               >
                 {property.location}
               </a>
@@ -118,22 +173,31 @@ export default async function PropertyDetailView({
 
             {/* Sold Notice Banner if TERJUAL */}
             {isSold && (
-              <div className="mt-5 rounded-xl bg-rose-500/12 border border-rose-400/30 px-4 py-3 text-xs leading-relaxed text-rose-100">
+              <div
+                className="mt-5 rounded-xl border px-4 py-3 text-xs leading-relaxed"
+                style={{
+                  backgroundColor: "var(--alert-error-bg)",
+                  borderColor: "var(--alert-error-border)",
+                  color: "var(--alert-error-text)",
+                }}
+              >
                 Unit ini saat ini berstatus{" "}
-                <strong className="font-bold text-white">TERJUAL</strong>. Anda
-                tetap dapat menghubungi agen kami untuk rekomendasi unit serupa
-                yang masih tersedia.
+                <strong className="font-bold">TERJUAL</strong>. Anda tetap dapat
+                menghubungi agen kami untuk rekomendasi unit serupa yang masih
+                tersedia.
               </div>
             )}
 
             {/* Price Block */}
-            <div className="mt-6 pt-5 border-t border-white/10">
-              <span className="block text-[11px] font-semibold uppercase tracking-[0.18em] text-white/50">
+            <div className="mt-6 pt-5 border-t border-[var(--border-subtle)]">
+              <span className="block text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-muted)]">
                 {isSold ? "Harga Referensi" : "Mulai Dari"}
               </span>
               <span
-                className={`mt-1 block text-2xl sm:text-3xl font-bold tracking-tight ${
-                  isSold ? "text-white/65 line-through" : "text-[#C8A15A]"
+                className={`mt-1 block text-2xl sm:text-3xl font-bold tracking-tight tabular-nums ${
+                  isSold
+                    ? "text-[var(--text-muted)] line-through"
+                    : "text-[var(--accent-gold)]"
                 }`}
               >
                 {property.priceLabel}
@@ -145,9 +209,9 @@ export default async function PropertyDetailView({
               {property.specs.map((spec, idx) => (
                 <div
                   key={`${spec}-${idx}`}
-                  className="rounded-xl bg-white/[0.04] border border-white/10 px-2.5 py-3 text-center flex flex-col items-center justify-center gap-1"
+                  className="rounded-xl bg-[var(--bg-surface-subtle)] border border-[var(--border-subtle)] px-2.5 py-3 text-center flex flex-col items-center justify-center gap-1"
                 >
-                  <span className="text-[11px] sm:text-xs font-semibold text-white/90 leading-snug">
+                  <span className="text-[11px] sm:text-xs font-semibold text-[var(--text-heading)] leading-snug">
                     {cleanSpecLabel(spec)}
                   </span>
                 </div>
@@ -163,7 +227,7 @@ export default async function PropertyDetailView({
                 contentName={`Detail Properti - ${property.name}`}
                 contentCategory="WhatsApp"
                 propertyTitle={property.name}
-                className="w-full inline-flex items-center justify-center gap-2.5 rounded-full bg-[#C8A15A] hover:bg-[#D9B56F] text-[#070D0C] text-xs sm:text-sm font-bold tracking-wide px-6 py-3.5 transition-all duration-300 shadow-[0_10px_28px_rgba(200,161,90,0.28)] hover:-translate-y-0.5"
+                className="w-full inline-flex items-center justify-center gap-2.5 rounded-full bg-[#C8A15A] hover:bg-[#D9B56F] text-[#070D0C] text-xs sm:text-sm font-bold tracking-wide px-6 py-3.5 transition-[background-color,transform,box-shadow] duration-250 shadow-[0_10px_28px_rgba(200,161,90,0.28)] hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A15A]"
               >
                 <svg
                   viewBox="0 0 24 24"
@@ -182,7 +246,7 @@ export default async function PropertyDetailView({
 
               <Link
                 href="/kpr"
-                className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-white/[0.04] hover:bg-white/[0.09] border border-white/18 hover:border-[#C8A15A]/55 text-white text-xs sm:text-sm font-semibold px-6 py-3 transition"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[var(--bg-surface-subtle)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-subtle)] hover:border-[#C8A15A]/60 text-[var(--text-heading)] text-xs sm:text-sm font-semibold px-6 py-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A15A]"
               >
                 <span>Simulasi Cicilan KPR DP 0%</span>
                 <span aria-hidden="true">&rarr;</span>
@@ -193,60 +257,72 @@ export default async function PropertyDetailView({
 
         {/* Middle Info Grid: Description + Building Specifications */}
         <FadeUp className="mt-10 grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          <div className="lg:col-span-7 rounded-2xl bg-[#0B1513]/85 backdrop-blur-xl border border-[#C8A15A]/18 p-6 sm:p-8 flex flex-col justify-between gap-6">
+          <div
+            className="lg:col-span-7 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-gold)] p-6 sm:p-8 flex flex-col justify-between gap-6"
+            style={{ boxShadow: "var(--card-shadow)" }}
+          >
             <div>
-              <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#C8A15A]">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--accent-gold)]">
                 Ringkasan Hunian
               </span>
-              <h2 className="mt-1.5 font-sans text-xl sm:text-2xl font-bold text-white">
+              <h2 className="mt-1.5 font-sans text-xl sm:text-2xl font-bold text-[var(--text-heading)]">
                 Deskripsi{" "}
-                <span className="font-normal italic text-[#C8A15A]">
+                <span className="font-normal italic text-[var(--accent-gold)]">
                   Properti
                 </span>
               </h2>
-              <p className="mt-4 text-sm sm:text-[15px] font-light leading-relaxed text-white/75">
+              <p className="mt-4 text-sm sm:text-[15px] leading-relaxed text-[var(--text-secondary)]">
                 {property.description}
               </p>
 
               {property.accessibility && (
-                <div className="mt-6 pt-5 border-t border-white/10">
-                  <h3 className="font-sans text-xs font-semibold uppercase tracking-[0.16em] text-[#C8A15A] mb-2">
+                <div className="mt-6 pt-5 border-t border-[var(--border-subtle)]">
+                  <h3 className="font-sans text-xs font-semibold uppercase tracking-[0.16em] text-[var(--accent-gold)] mb-2">
                     Aksesibilitas &amp; Lokasi Strategis
                   </h3>
-                  <p className="text-sm font-light leading-relaxed text-white/70">
+                  <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
                     {property.accessibility}
                   </p>
                 </div>
               )}
             </div>
 
-            <div className="rounded-xl bg-[#063D36]/30 border border-[#C8A15A]/30 p-4 sm:p-5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#C8A15A] mb-1.5">
+            <div
+              className="rounded-xl border border-[var(--border-gold-strong)] p-4 sm:p-5"
+              style={{ backgroundColor: "var(--badge-emerald-bg)" }}
+            >
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--accent-gold)] mb-1.5">
                 Penawaran Eksklusif
               </p>
-              <p className="text-sm text-white/85 leading-relaxed">
+              <p
+                className="text-sm font-medium leading-relaxed"
+                style={{ color: "var(--badge-emerald-text)" }}
+              >
                 {property.exclusiveOffer}
               </p>
             </div>
           </div>
 
-          <div className="lg:col-span-5 rounded-2xl bg-[#0B1513]/85 backdrop-blur-xl border border-[#C8A15A]/18 p-6 sm:p-8">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#C8A15A]">
+          <div
+            className="lg:col-span-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-gold)] p-6 sm:p-8"
+            style={{ boxShadow: "var(--card-shadow)" }}
+          >
+            <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--accent-gold)]">
               Detail Teknis
             </span>
-            <h2 className="mt-1.5 font-sans text-xl sm:text-2xl font-bold text-white mb-5">
+            <h2 className="mt-1.5 font-sans text-xl sm:text-2xl font-bold text-[var(--text-heading)] mb-5">
               Spesifikasi{" "}
-              <span className="font-normal italic text-[#C8A15A]">
+              <span className="font-normal italic text-[var(--accent-gold)]">
                 Bangunan
               </span>
             </h2>
-            <ul className="divide-y divide-white/10">
+            <ul className="divide-y divide-[var(--border-subtle)]">
               {property.buildingSpecs.map((spec, idx) => (
                 <li
                   key={`${spec}-${idx}`}
-                  className="py-3 flex items-start gap-3 text-sm text-white/80"
+                  className="py-3 flex items-start gap-3 text-sm text-[var(--text-secondary)]"
                 >
-                  <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#C8A15A]/15 border border-[#C8A15A]/35 text-[#C8A15A] text-[11px] font-bold">
+                  <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent-gold-bg)] border border-[var(--border-gold-strong)] text-[var(--accent-gold)] text-[11px] font-bold">
                     ✓
                   </span>
                   <span className="leading-relaxed">{spec}</span>

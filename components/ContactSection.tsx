@@ -34,37 +34,41 @@ export default function ContactSection({
   return (
     <section
       id="contact"
-      className="relative overflow-hidden bg-[#070D0C] py-20 sm:py-28 scroll-mt-24"
+      className="relative overflow-hidden bg-[var(--bg-page)] py-20 sm:py-28 scroll-mt-24"
     >
-      {/* Centered Ambient Emerald + Gold Glow behind the 2-column seam */}
+      {/* Centered Ambient Emerald + Gold Glow behind the 2-column seam (zero-blur radial gradient) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute top-[56%] left-1/2 -translate-x-1/2 -translate-y-1/2 h-[420px] w-[min(90vw,780px)] rounded-full bg-gradient-to-r from-[#063D36]/55 via-[#C8A15A]/34 to-[#063D36]/55 blur-[130px]"
+        className="pointer-events-none absolute top-[56%] left-1/2 -translate-x-1/2 -translate-y-1/2 h-[560px] w-[min(96vw,960px)] rounded-full"
+        style={{
+          background:
+            "radial-gradient(closest-side, var(--glow-gold), var(--glow-emerald) 48%, transparent 74%)",
+        }}
       />
 
       <div className="relative z-10 mx-auto max-w-[1280px] px-5 sm:px-8">
         {/* Section Heading */}
         <div className="max-w-2xl mb-10 sm:mb-12 text-left">
-          <span className="inline-block text-[11px] font-semibold uppercase tracking-[0.22em] text-[#C8A15A] mb-2.5">
+          <span className="inline-block text-[11px] font-semibold uppercase tracking-[0.22em] text-[var(--accent-gold)] mb-2.5">
             Hubungi Kami
           </span>
           <FadeUp
             as="h2"
-            className="font-sans text-3xl sm:text-4xl lg:text-[2.85rem] font-bold tracking-tight text-white leading-tight"
+            className="font-sans text-3xl sm:text-4xl lg:text-[2.85rem] font-bold tracking-tight text-[var(--text-heading)] leading-tight text-balance"
           >
             Mulai Langkah{" "}
-            <span className="font-normal italic text-[#C8A15A]">
+            <span className="font-normal italic text-[var(--accent-gold)]">
               Hunian Anda
             </span>
           </FadeUp>
-          <p className="mt-3 text-sm sm:text-base font-light text-white/60 leading-relaxed">
+          <p className="mt-3 text-sm sm:text-base font-normal text-[var(--text-secondary)] leading-relaxed">
             Baik sedang mencari rumah pertama, simulasi KPR DP 0%, atau jadwal
             survei lokasi — tim konsultan {settings.company_name} siap memandu
             setiap keputusan Anda.
           </p>
         </div>
 
-        {/* 2-Column Split: Left Dark Glass Form, Right Stacked Contact Info Cards */}
+        {/* 2-Column Split: Left Adaptive Glass Form, Right Stacked Contact Info Cards */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
           <div className="lg:col-span-7">
             <LeadForm source="Homepage" />
@@ -72,8 +76,11 @@ export default function ContactSection({
 
           <div className="lg:col-span-5 flex flex-col justify-between gap-4">
             {/* Card 1: Alamat Kantor */}
-            <div className="rounded-2xl bg-[#0B1513]/88 backdrop-blur-xl border border-[#C8A15A]/20 hover:border-[#C8A15A]/45 p-5 flex items-center gap-4 transition-colors duration-300">
-              <div className="w-11 h-11 rounded-xl bg-[#C8A15A]/15 border border-[#C8A15A]/35 text-[#C8A15A] flex items-center justify-center shrink-0">
+            <div
+              className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-gold)] hover:border-[var(--border-gold-strong)] p-5 flex items-center gap-4 transition-colors duration-300"
+              style={{ boxShadow: "var(--card-shadow)" }}
+            >
+              <div className="w-11 h-11 rounded-xl bg-[var(--accent-gold-bg)] border border-[var(--border-gold-strong)] text-[var(--accent-gold)] flex items-center justify-center shrink-0">
                 <svg
                   viewBox="0 0 24 24"
                   fill="none"
@@ -89,13 +96,13 @@ export default function ContactSection({
                 </svg>
               </div>
               <div className="min-w-0">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#C8A15A]">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--accent-gold)]">
                   Kunjungi Kantor
                 </p>
-                <p className="mt-1 text-sm font-semibold text-white leading-snug">
+                <p className="mt-1 text-sm font-semibold text-[var(--text-heading)] leading-snug">
                   {settings.office_address}
                 </p>
-                <p className="mt-0.5 text-xs text-white/50">
+                <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                   {settings.operating_hours}
                 </p>
               </div>
@@ -104,9 +111,10 @@ export default function ContactSection({
             {/* Card 2: Telepon */}
             <a
               href={telHref}
-              className="rounded-2xl bg-[#0B1513]/88 backdrop-blur-xl border border-[#C8A15A]/20 hover:border-[#C8A15A]/50 p-5 flex items-center gap-4 transition-colors duration-300 group"
+              className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-gold)] hover:border-[var(--border-gold-strong)] p-5 flex items-center gap-4 transition-colors duration-300 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A15A]"
+              style={{ boxShadow: "var(--card-shadow)" }}
             >
-              <div className="w-11 h-11 rounded-xl bg-[#C8A15A]/15 border border-[#C8A15A]/35 text-[#C8A15A] flex items-center justify-center shrink-0 group-hover:bg-[#C8A15A] group-hover:text-[#070D0C] transition-colors">
+              <div className="w-11 h-11 rounded-xl bg-[var(--accent-gold-bg)] border border-[var(--border-gold-strong)] text-[var(--accent-gold)] flex items-center justify-center shrink-0 group-hover:bg-[#C8A15A] group-hover:text-[#070D0C] transition-colors">
                 <svg
                   viewBox="0 0 24 24"
                   fill="none"
@@ -121,13 +129,13 @@ export default function ContactSection({
                 </svg>
               </div>
               <div className="min-w-0">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#C8A15A]">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--accent-gold)]">
                   Telepon Kami
                 </p>
-                <p className="mt-1 text-sm font-semibold text-white">
+                <p className="mt-1 text-sm font-semibold tabular-nums text-[var(--text-heading)]">
                   {formattedPhone}
                 </p>
-                <p className="mt-0.5 text-xs text-white/50">
+                <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                   Layanan konsultasi langsung dengan agen
                 </p>
               </div>
@@ -136,9 +144,10 @@ export default function ContactSection({
             {/* Card 3: Email */}
             <a
               href="mailto:nusantaraindahproperty@gmail.com"
-              className="rounded-2xl bg-[#0B1513]/88 backdrop-blur-xl border border-[#C8A15A]/20 hover:border-[#C8A15A]/50 p-5 flex items-center gap-4 transition-colors duration-300 group"
+              className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-gold)] hover:border-[var(--border-gold-strong)] p-5 flex items-center gap-4 transition-colors duration-300 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A15A]"
+              style={{ boxShadow: "var(--card-shadow)" }}
             >
-              <div className="w-11 h-11 rounded-xl bg-[#C8A15A]/15 border border-[#C8A15A]/35 text-[#C8A15A] flex items-center justify-center shrink-0 group-hover:bg-[#C8A15A] group-hover:text-[#070D0C] transition-colors">
+              <div className="w-11 h-11 rounded-xl bg-[var(--accent-gold-bg)] border border-[var(--border-gold-strong)] text-[var(--accent-gold)] flex items-center justify-center shrink-0 group-hover:bg-[#C8A15A] group-hover:text-[#070D0C] transition-colors">
                 <svg
                   viewBox="0 0 24 24"
                   fill="none"
@@ -154,13 +163,13 @@ export default function ContactSection({
                 </svg>
               </div>
               <div className="min-w-0">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#C8A15A]">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--accent-gold)]">
                   Email Kami
                 </p>
-                <p className="mt-1 text-sm font-semibold text-white truncate">
+                <p className="mt-1 text-sm font-semibold text-[var(--text-heading)] truncate">
                   nusantaraindahproperty@gmail.com
                 </p>
-                <p className="mt-0.5 text-xs text-white/50">
+                <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                   Respon cepat di jam operasional
                 </p>
               </div>
@@ -174,9 +183,10 @@ export default function ContactSection({
               contentName="Contact Section - WhatsApp Card"
               contentCategory="WhatsApp"
               propertyTitle="Contact Section - WhatsApp"
-              className="rounded-2xl bg-[#0B1513]/88 backdrop-blur-xl border border-[#C8A15A]/25 hover:border-[#C8A15A]/65 p-5 flex items-center gap-4 transition-colors duration-300 group"
+              className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-gold)] hover:border-[var(--border-gold-strong)] p-5 flex items-center gap-4 transition-colors duration-300 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A15A]"
+              style={{ boxShadow: "var(--card-shadow)" }}
             >
-              <div className="w-11 h-11 rounded-xl bg-[#C8A15A]/15 border border-[#C8A15A]/35 text-[#C8A15A] flex items-center justify-center shrink-0 group-hover:bg-[#C8A15A] group-hover:text-[#070D0C] transition-colors">
+              <div className="w-11 h-11 rounded-xl bg-[var(--accent-gold-bg)] border border-[var(--border-gold-strong)] text-[var(--accent-gold)] flex items-center justify-center shrink-0 group-hover:bg-[#C8A15A] group-hover:text-[#070D0C] transition-colors">
                 <svg
                   viewBox="0 0 24 24"
                   fill="none"
@@ -191,19 +201,19 @@ export default function ContactSection({
                 </svg>
               </div>
               <div className="min-w-0 flex-1">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#C8A15A]">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--accent-gold)]">
                   WhatsApp Marketing
                 </p>
-                <p className="mt-1 text-sm font-semibold text-white">
+                <p className="mt-1 text-sm font-semibold tabular-nums text-[var(--text-heading)]">
                   {formattedPhone}
                 </p>
-                <p className="mt-0.5 text-xs text-white/50">
+                <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                   Balasan cepat 7 hari seminggu
                 </p>
               </div>
               <span
                 aria-hidden="true"
-                className="text-[#C8A15A] text-sm transition-transform duration-300 group-hover:translate-x-1"
+                className="text-[var(--accent-gold)] text-sm transition-transform duration-300 group-hover:translate-x-1"
               >
                 &rarr;
               </span>

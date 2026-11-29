@@ -1,8 +1,6 @@
 import { redirect } from "next/navigation";
-import AdminSettingsDashboard, {
-  type SiteSettingsData,
-  type TeamMemberRow,
-} from "@/components/admin/AdminSettingsDashboard";
+import AdminSettingsDashboard from "@/components/admin/AdminSettingsDashboard";
+import type { SiteSettingsData } from "@/lib/admin-constants";
 import { getCurrentAdminProfile } from "@/lib/admin-auth";
 import { getRolePermissions } from "@/lib/rbac";
 import { DEFAULT_SITE_SETTINGS } from "@/lib/site-settings";
@@ -10,8 +8,26 @@ import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
-export default async function AdminSettingsPage() {
-  const profile = await getCurrentAdminProfile();
+const ADMIN_SETTINGS_COLUMNS =
+  "id, company_name, whatsapp_number, office_address, operating_hours, kpr_interest_rate, instagram_url, tiktok_url, facebook_url, ai_knowledge";
+
+interface AdminSettingsPageProps {
+  searchParams: Promise<{ tab?: string | string[] }>;
+}
+
+function getSingle(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) return value[0] ?? "";
+  return value ?? "";
+}
+
+export default async function AdminSettingsPage({
+  searchParams,
+}: AdminSettingsPageProps) {
+  const [profile, params, supabase] = await Promise.all([
+    getCurrentAdminProfile(),
+    searchParams,
+    createClient(),
+  ]);
 
   if (!profile) {
     redirect("/admin/login");
@@ -26,19 +42,16 @@ export default async function AdminSettingsPage() {
     redirect("/admin");
   }
 
-  const supabase = await createClient();
+  // Redirect legacy ?tab=team deep links to the dedicated /admin/team page
+  if (getSingle(params.tab).trim().toLowerCase() === "team") {
+    redirect("/admin/team");
+  }
 
-  const [usersRes, settingsRes] = await Promise.all([
-    supabase
-      .from("profiles")
-      .select("id, email, full_name, role, is_active, created_at")
-      .order("created_at", { ascending: true }),
-    supabase
-      .from("site_settings")
-      .select("*")
-      .eq("id", 1)
-      .maybeSingle(),
-  ]);
+  const settingsRes = await supabase
+    .from("site_settings")
+    .select(ADMIN_SETTINGS_COLUMNS)
+    .eq("id", 1)
+    .maybeSingle();
 
   const rawSettings = settingsRes.data as Partial<SiteSettingsData> | null;
   const initialSettings: SiteSettingsData = {
@@ -79,9 +92,10 @@ export default async function AdminSettingsPage() {
 
   return (
     <AdminSettingsDashboard
+      mode="website"
       currentUserId={profile.id}
-      initialUsers={(usersRes.data as TeamMemberRow[] | null) ?? []}
-      initialUsersError={usersRes.error?.message ?? null}
+      initialUsers={[]}
+      initialUsersError={null}
       initialSettings={initialSettings}
       initialSettingsError={settingsRes.error?.message ?? null}
     />

@@ -14,6 +14,11 @@ export interface SiteSettings {
   ai_knowledge?: string | null;
 }
 
+export const SITE_URL = (
+  process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
+  "https://nusantaraindahproperty.com"
+).replace(/\/+$/, "");
+
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   id: 1,
   company_name: "Nusantara Indah Property",
@@ -27,7 +32,15 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   ai_knowledge: "",
 };
 
-export function normalizeWhatsappNumber(phone: string | null | undefined): string {
+// Public-safe columns only (excludes internal ai_knowledge so column-level anon GRANT works cleanly)
+const PUBLIC_SITE_SETTINGS_COLUMNS =
+  "id, company_name, whatsapp_number, office_address, operating_hours, kpr_interest_rate, instagram_url, tiktok_url, facebook_url";
+
+const SERVER_SITE_SETTINGS_COLUMNS = `${PUBLIC_SITE_SETTINGS_COLUMNS}, ai_knowledge`;
+
+export function normalizeWhatsappNumber(
+  phone: string | null | undefined
+): string {
   let digits = (phone ?? "").replace(/[^0-9]/g, "");
   if (!digits) return DEFAULT_SITE_SETTINGS.whatsapp_number;
   if (digits.startsWith("0")) {
@@ -49,6 +62,20 @@ export function buildMarketingWhatsAppUrl(
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
 
+export function sanitizeHttpUrl(raw: string | null | undefined): string {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return "";
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+    return "";
+  } catch {
+    return "";
+  }
+}
+
 interface RawSiteSettingsRow {
   id?: number;
   company_name?: string | null;
@@ -62,7 +89,46 @@ interface RawSiteSettingsRow {
   ai_knowledge?: string | null;
 }
 
-async function querySiteSettings(noStore: boolean): Promise<SiteSettings> {
+function mapRawSiteSettings(row: RawSiteSettingsRow): SiteSettings {
+  const parsedRate =
+    row.kpr_interest_rate !== undefined && row.kpr_interest_rate !== null
+      ? Number(row.kpr_interest_rate)
+      : NaN;
+
+  return {
+    id: row.id ?? 1,
+    company_name:
+      row.company_name?.trim() || DEFAULT_SITE_SETTINGS.company_name,
+    whatsapp_number: normalizeWhatsappNumber(row.whatsapp_number),
+    office_address:
+      row.office_address?.trim() || DEFAULT_SITE_SETTINGS.office_address,
+    operating_hours:
+      row.operating_hours?.trim() || DEFAULT_SITE_SETTINGS.operating_hours,
+    kpr_interest_rate:
+      Number.isFinite(parsedRate) && parsedRate >= 0 && parsedRate <= 30
+        ? parsedRate
+        : DEFAULT_SITE_SETTINGS.kpr_interest_rate,
+    // Preserve explicit empty string so clearing a URL hides the social icon
+    instagram_url:
+      row.instagram_url !== null && row.instagram_url !== undefined
+        ? sanitizeHttpUrl(row.instagram_url)
+        : DEFAULT_SITE_SETTINGS.instagram_url,
+    tiktok_url:
+      row.tiktok_url !== null && row.tiktok_url !== undefined
+        ? sanitizeHttpUrl(row.tiktok_url)
+        : DEFAULT_SITE_SETTINGS.tiktok_url,
+    facebook_url:
+      row.facebook_url !== null && row.facebook_url !== undefined
+        ? sanitizeHttpUrl(row.facebook_url)
+        : DEFAULT_SITE_SETTINGS.facebook_url,
+    ai_knowledge:
+      row.ai_knowledge !== null && row.ai_knowledge !== undefined
+        ? row.ai_knowledge.trim()
+        : (DEFAULT_SITE_SETTINGS.ai_knowledge ?? ""),
+  };
+}
+
+async function queryPublicSiteSettings(noStore: boolean): Promise<SiteSettings> {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
@@ -89,9 +155,7 @@ async function querySiteSettings(noStore: boolean): Promise<SiteSettings> {
 
     const { data, error } = await supabase
       .from("site_settings")
-      .select(
-        "id, company_name, whatsapp_number, office_address, operating_hours, kpr_interest_rate, instagram_url, tiktok_url, facebook_url, ai_knowledge"
-      )
+      .select(PUBLIC_SITE_SETTINGS_COLUMNS)
       .eq("id", 1)
       .single();
 
@@ -99,51 +163,52 @@ async function querySiteSettings(noStore: boolean): Promise<SiteSettings> {
       return DEFAULT_SITE_SETTINGS;
     }
 
-    const row = data as RawSiteSettingsRow;
-    const parsedRate =
-      row.kpr_interest_rate !== undefined && row.kpr_interest_rate !== null
-        ? Number(row.kpr_interest_rate)
-        : NaN;
-
-    return {
-      id: row.id ?? 1,
-      company_name:
-        row.company_name?.trim() || DEFAULT_SITE_SETTINGS.company_name,
-      whatsapp_number: normalizeWhatsappNumber(row.whatsapp_number),
-      office_address:
-        row.office_address?.trim() || DEFAULT_SITE_SETTINGS.office_address,
-      operating_hours:
-        row.operating_hours?.trim() || DEFAULT_SITE_SETTINGS.operating_hours,
-      kpr_interest_rate: Number.isFinite(parsedRate)
-        ? parsedRate
-        : DEFAULT_SITE_SETTINGS.kpr_interest_rate,
-      // Preserve explicit empty string so clearing a URL hides the social icon
-      instagram_url:
-        row.instagram_url !== null && row.instagram_url !== undefined
-          ? row.instagram_url.trim()
-          : DEFAULT_SITE_SETTINGS.instagram_url,
-      tiktok_url:
-        row.tiktok_url !== null && row.tiktok_url !== undefined
-          ? row.tiktok_url.trim()
-          : DEFAULT_SITE_SETTINGS.tiktok_url,
-      facebook_url:
-        row.facebook_url !== null && row.facebook_url !== undefined
-          ? row.facebook_url.trim()
-          : DEFAULT_SITE_SETTINGS.facebook_url,
-      ai_knowledge:
-        row.ai_knowledge !== null && row.ai_knowledge !== undefined
-          ? row.ai_knowledge.trim()
-          : (DEFAULT_SITE_SETTINGS.ai_knowledge ?? ""),
-    };
+    return mapRawSiteSettings(data as RawSiteSettingsRow);
   } catch {
     return DEFAULT_SITE_SETTINGS;
   }
 }
 
 export const getSiteSettings = cache(async (): Promise<SiteSettings> => {
-  return querySiteSettings(false);
+  return queryPublicSiteSettings(false);
 });
 
 export async function getFreshSiteSettings(): Promise<SiteSettings> {
-  return querySiteSettings(true);
+  return queryPublicSiteSettings(true);
+}
+
+// Server-only helper for /api/chat: reads internal ai_knowledge via service-role key
+export async function getFreshSiteSettingsWithAiKnowledge(): Promise<SiteSettings> {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!supabaseUrl || !serviceRoleKey) {
+    return queryPublicSiteSettings(true);
+  }
+
+  try {
+    const supabase = createClient(supabaseUrl, serviceRoleKey, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+      },
+      global: {
+        fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }),
+      },
+    });
+
+    const { data, error } = await supabase
+      .from("site_settings")
+      .select(SERVER_SITE_SETTINGS_COLUMNS)
+      .eq("id", 1)
+      .single();
+
+    if (error || !data) {
+      return queryPublicSiteSettings(true);
+    }
+
+    return mapRawSiteSettings(data as RawSiteSettingsRow);
+  } catch {
+    return queryPublicSiteSettings(true);
+  }
 }

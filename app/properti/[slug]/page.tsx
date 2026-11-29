@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import PropertyDetailView from "@/components/PropertyDetailView";
-import { getPropertyDetailBySlug } from "@/lib/properties";
+import {
+  buildPropertyMetadata,
+  getPropertyDetailBySlug,
+} from "@/lib/properties";
+
+export const revalidate = 60;
 
 interface DynamicPropertyPageProps {
   params: Promise<{ slug: string }>;
@@ -19,10 +24,7 @@ export async function generateMetadata({
     };
   }
 
-  return {
-    title: property.seoTitle,
-    description: property.seoDescription,
-  };
+  return buildPropertyMetadata(property);
 }
 
 export default async function DynamicPropertyPage({

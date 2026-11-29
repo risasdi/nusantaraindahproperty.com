@@ -28,11 +28,13 @@ export async function proxy(request: NextRequest) {
     },
   });
 
+  // Lightweight session check & token refresh only — role & is_active checks
+  // are handled once per request via React.cache() in app/admin/layout.tsx and pages.
   const {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const { pathname } = request.nextUrl;
+  const { pathname, searchParams } = request.nextUrl;
   const isLoginPage = pathname === "/admin/login";
 
   if (!user && !isLoginPage) {
@@ -42,45 +44,18 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  if (user) {
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("role, is_active")
-      .eq("id", user.id)
-      .maybeSingle();
-
-    // Force sign out and redirect to login if account is deactivated
-    if (profile && profile.is_active === false) {
+  if (user && isLoginPage) {
+    // Allow inactive users redirected from Server Components to land on /admin/login?error=inactive
+    // and cleanly terminate their session cookies.
+    if (searchParams.get("error") === "inactive") {
       await supabase.auth.signOut();
-      const loginUrl = request.nextUrl.clone();
-      loginUrl.pathname = "/admin/login";
-      loginUrl.search = "";
-      loginUrl.searchParams.set("error", "inactive");
-
-      const redirectResponse = NextResponse.redirect(loginUrl);
-      supabaseResponse.cookies.getAll().forEach((cookie) => {
-        redirectResponse.cookies.set(cookie);
-      });
-      return redirectResponse;
+      return supabaseResponse;
     }
 
-    if (isLoginPage) {
-      const adminUrl = request.nextUrl.clone();
-      adminUrl.pathname = "/admin";
-      adminUrl.search = "";
-      return NextResponse.redirect(adminUrl);
-    }
-
-    // Restrict /admin/settings exclusively to super_admin
-    if (
-      pathname.startsWith("/admin/settings") &&
-      profile?.role !== "super_admin"
-    ) {
-      const adminUrl = request.nextUrl.clone();
-      adminUrl.pathname = "/admin";
-      adminUrl.search = "";
-      return NextResponse.redirect(adminUrl);
-    }
+    const adminUrl = request.nextUrl.clone();
+    adminUrl.pathname = "/admin";
+    adminUrl.search = "";
+    return NextResponse.redirect(adminUrl);
   }
 
   return supabaseResponse;

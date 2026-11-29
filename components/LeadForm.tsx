@@ -1,12 +1,8 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { createClient } from "@/lib/supabase/client";
 import { trackEvent as trackAnalyticsEvent } from "@/lib/analytics";
 import { trackEvent as trackMetaEvent } from "@/lib/meta-pixel";
-
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 interface LeadFormProps {
   propertyId?: string;
@@ -26,6 +22,7 @@ export default function LeadForm({
   const [name, setName] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
   const [message, setMessage] = useState("");
+  const [honeypot, setHoneypot] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -48,39 +45,42 @@ export default function LeadForm({
     const trimmedWa = whatsapp.trim();
     const digitsOnly = trimmedWa.replace(/[^0-9]/g, "");
 
-    if (!trimmedName) {
-      setErrorMessage("Mohon masukkan nama lengkap Anda.");
+    if (!trimmedName || trimmedName.length > 150) {
+      setErrorMessage("Mohon masukkan nama lengkap Anda (maksimal 150 karakter).");
       return;
     }
 
-    if (digitsOnly.length < 9) {
-      setErrorMessage("Mohon masukkan nomor WhatsApp yang valid.");
+    if (digitsOnly.length < 9 || digitsOnly.length > 16 || trimmedWa.length > 30) {
+      setErrorMessage("Mohon masukkan nomor WhatsApp yang valid (9–16 digit).");
       return;
     }
 
     setSubmitting(true);
 
     try {
-      const supabase = createClient();
-      const validPropertyUuid =
-        propertyId && UUID_REGEX.test(propertyId) ? propertyId : null;
-
-      const { error } = await supabase.from("leads").insert([
-        {
+      const response = await fetch("/api/leads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
           name: trimmedName,
           whatsapp: trimmedWa,
-          property_id: validPropertyUuid,
+          property_id: propertyId ?? null,
           property_title: propertyTitle?.trim() || null,
           message: message.trim() || null,
           source,
-          status: "Baru",
-        },
-      ]);
+          website: honeypot,
+        }),
+      });
 
-      if (error) {
-        console.error("Lead submit error:", error);
+      const payload = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+
+      if (!response.ok) {
         setErrorMessage(
-          `Gagal mengirim permintaan: ${error.message || "Terjadi kesalahan pada server."}`
+          payload.error ||
+            "Gagal mengirim permintaan saat ini. Silakan coba lagi atau hubungi kami melalui WhatsApp."
         );
         return;
       }
@@ -97,37 +97,57 @@ export default function LeadForm({
       setName("");
       setWhatsapp("");
       setMessage("");
+      setHoneypot("");
       setSuccessMessage(
         "Terima kasih! Data Anda telah kami terima. Tim marketing Nusantara Indah Property akan segera menghubungi Anda melalui WhatsApp."
       );
-    } catch (error) {
-      console.error("Lead submit error:", error);
-      const detail =
-        error && typeof error === "object" && "message" in error
-          ? String((error as { message: unknown }).message)
-          : "Terjadi kesalahan jaringan. Silakan coba lagi.";
-      setErrorMessage(`Gagal mengirim permintaan: ${detail}`);
+    } catch {
+      setErrorMessage(
+        "Terjadi gangguan jaringan. Silakan periksa koneksi internet Anda lalu coba kembali."
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="rounded-2xl bg-[#0B1513]/92 backdrop-blur-xl border border-[#C8A15A]/22 shadow-[0_24px_60px_rgba(0,0,0,0.45)] p-6 sm:p-8 text-left">
+    <div
+      className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-gold)] p-6 sm:p-8 text-left"
+      style={{ boxShadow: "var(--card-shadow)" }}
+    >
       <div className="mb-6">
-        <h3 className="font-sans text-xl sm:text-2xl font-bold text-white leading-snug">
+        <h3 className="font-sans text-xl sm:text-2xl font-bold text-[var(--text-heading)] leading-snug text-balance">
           {heading || defaultHeading}
         </h3>
-        <p className="text-xs sm:text-sm text-white/60 mt-1.5 leading-relaxed">
+        <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-1.5 leading-relaxed">
           {subheading || defaultSubheading}
         </p>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-5">
+        {/* Hidden anti-bot honeypot field (invisible & non-focusable for real users) */}
+        <div className="sr-only" aria-hidden="true">
+          <label htmlFor={`lead-website-${safeIdSuffix}`}>Website</label>
+          <input
+            id={`lead-website-${safeIdSuffix}`}
+            type="text"
+            name="website"
+            tabIndex={-1}
+            autoComplete="off"
+            value={honeypot}
+            onChange={(e) => setHoneypot(e.target.value)}
+          />
+        </div>
+
         {successMessage && (
           <div
             role="status"
-            className="rounded-xl bg-emerald-500/15 border border-emerald-400/35 px-4 py-3.5 text-sm text-emerald-100 font-medium leading-relaxed"
+            className="rounded-xl border px-4 py-3.5 text-sm font-medium leading-relaxed"
+            style={{
+              backgroundColor: "var(--alert-success-bg)",
+              borderColor: "var(--alert-success-border)",
+              color: "var(--alert-success-text)",
+            }}
           >
             {successMessage}
           </div>
@@ -136,7 +156,12 @@ export default function LeadForm({
         {errorMessage && (
           <div
             role="alert"
-            className="rounded-xl bg-rose-500/15 border border-rose-400/35 px-4 py-3.5 text-sm text-rose-100 font-medium"
+            className="rounded-xl border px-4 py-3.5 text-sm font-medium"
+            style={{
+              backgroundColor: "var(--alert-error-bg)",
+              borderColor: "var(--alert-error-border)",
+              color: "var(--alert-error-text)",
+            }}
           >
             {errorMessage}
           </div>
@@ -146,39 +171,41 @@ export default function LeadForm({
           <div>
             <label
               htmlFor={`lead-name-${safeIdSuffix}`}
-              className="block text-xs font-medium text-white/75 mb-2"
+              className="block text-xs font-semibold text-[var(--text-secondary)] mb-2"
             >
-              Nama Lengkap <span className="text-[#C8A15A]">*</span>
+              Nama Lengkap <span className="text-[var(--accent-gold)]">*</span>
             </label>
             <input
               id={`lead-name-${safeIdSuffix}`}
               type="text"
               required
+              maxLength={150}
               autoComplete="name"
               placeholder="Contoh: Budi Santoso"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full h-12 px-4 rounded-xl border border-white/14 bg-white/[0.05] text-white text-sm placeholder:text-white/35 focus:outline-none focus:border-[#C8A15A] focus:bg-white/[0.08] focus:ring-2 focus:ring-[#C8A15A]/20 transition"
+              className="w-full h-12 px-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-[var(--text-primary)] text-sm placeholder:text-[var(--text-placeholder)] focus:outline-none focus:border-[#C8A15A] focus:bg-[var(--bg-input-focus)] focus:ring-2 focus:ring-[#C8A15A]/20 transition-[border-color,background-color,box-shadow]"
             />
           </div>
 
           <div>
             <label
               htmlFor={`lead-whatsapp-${safeIdSuffix}`}
-              className="block text-xs font-medium text-white/75 mb-2"
+              className="block text-xs font-semibold text-[var(--text-secondary)] mb-2"
             >
-              Nomor WhatsApp <span className="text-[#C8A15A]">*</span>
+              Nomor WhatsApp <span className="text-[var(--accent-gold)]">*</span>
             </label>
             <input
               id={`lead-whatsapp-${safeIdSuffix}`}
               type="tel"
               required
+              maxLength={30}
               autoComplete="tel"
               inputMode="tel"
               placeholder="Contoh: 081234567890"
               value={whatsapp}
               onChange={(e) => setWhatsapp(e.target.value)}
-              className="w-full h-12 px-4 rounded-xl border border-white/14 bg-white/[0.05] text-white text-sm placeholder:text-white/35 focus:outline-none focus:border-[#C8A15A] focus:bg-white/[0.08] focus:ring-2 focus:ring-[#C8A15A]/20 transition"
+              className="w-full h-12 px-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-[var(--text-primary)] text-sm placeholder:text-[var(--text-placeholder)] focus:outline-none focus:border-[#C8A15A] focus:bg-[var(--bg-input-focus)] focus:ring-2 focus:ring-[#C8A15A]/20 transition-[border-color,background-color,box-shadow]"
             />
           </div>
         </div>
@@ -186,30 +213,33 @@ export default function LeadForm({
         <div>
           <label
             htmlFor={`lead-message-${safeIdSuffix}`}
-            className="block text-xs font-medium text-white/75 mb-2"
+            className="block text-xs font-semibold text-[var(--text-secondary)] mb-2"
           >
             Pesan / Rencana Jadwal Survei{" "}
-            <span className="text-white/40 font-normal">(opsional)</span>
+            <span className="text-[var(--text-muted)] font-normal">
+              (opsional)
+            </span>
           </label>
           <textarea
             id={`lead-message-${safeIdSuffix}`}
             rows={4}
+            maxLength={2000}
             placeholder="Ceritakan tipe rumah yang dicari atau rencana jadwal survei Anda..."
             value={message}
             onChange={(e) => setMessage(e.target.value)}
-            className="w-full px-4 py-3 rounded-xl border border-white/14 bg-white/[0.05] text-white text-sm placeholder:text-white/35 focus:outline-none focus:border-[#C8A15A] focus:bg-white/[0.08] focus:ring-2 focus:ring-[#C8A15A]/20 transition resize-y"
+            className="w-full px-4 py-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-[var(--text-primary)] text-sm placeholder:text-[var(--text-placeholder)] focus:outline-none focus:border-[#C8A15A] focus:bg-[var(--bg-input-focus)] focus:ring-2 focus:ring-[#C8A15A]/20 transition-[border-color,background-color,box-shadow] resize-y"
           />
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pt-1">
-          <p className="text-xs text-white/45 leading-relaxed">
+          <p className="text-xs text-[var(--text-muted)] leading-relaxed">
             Data Anda dijaga kerahasiaannya dan hanya digunakan untuk layanan
             konsultasi properti.
           </p>
           <button
             type="submit"
             disabled={submitting}
-            className="shrink-0 inline-flex items-center justify-center px-7 py-3.5 rounded-full bg-[#C8A15A] hover:bg-[#D9B56F] text-[#070D0C] font-bold text-xs sm:text-sm tracking-wide disabled:opacity-60 disabled:cursor-not-allowed transition-all duration-300 shadow-[0_10px_28px_rgba(200,161,90,0.28)] cursor-pointer"
+            className="shrink-0 inline-flex items-center justify-center px-7 py-3.5 rounded-full bg-[#C8A15A] hover:bg-[#D9B56F] text-[#070D0C] font-bold text-xs sm:text-sm tracking-wide disabled:opacity-60 disabled:cursor-not-allowed transition-[background-color,transform,box-shadow] duration-250 shadow-[0_10px_28px_rgba(200,161,90,0.28)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A15A] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface-solid)]"
           >
             {submitting ? "Mengirim..." : "Kirim Permintaan"}
           </button>

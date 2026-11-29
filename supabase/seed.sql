@@ -1,77 +1,16 @@
 -- =============================================================================
--- Nusantara Indah Property - Supabase Permissions, RLS Policies & Seed Data
--- Copy & paste seluruh script ini ke Supabase SQL Editor lalu klik "Run".
+-- Nusantara Indah Property - Seed Data Properti Awal
+-- Copy & paste script ini ke Supabase SQL Editor lalu klik "Run".
 -- Script bersifat idempotent (aman dijalankan ulang).
+--
+-- CATATAN KEAMANAN:
+--   Hak akses GRANT/REVOKE dan RLS policy dikelola secara terpisah di:
+--     1. supabase/migrations/20261129_security_rls_and_indexes.sql
+--     2. supabase/migrations/20261130_public_security_hardening.sql
+--   Jangan menambahkan policy permisif (USING (true) / WITH CHECK (true)) di sini.
 -- =============================================================================
 
--- 1. Pastikan hak akses role anon & authenticated ke tabel public.properties
-GRANT USAGE ON SCHEMA public TO anon, authenticated;
-GRANT SELECT ON TABLE public.properties TO anon;
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.properties TO authenticated;
-
--- 2. Aktifkan Row Level Security (RLS) & atur policy tabel public.properties
-ALTER TABLE public.properties ENABLE ROW LEVEL SECURITY;
-
-DROP POLICY IF EXISTS "Public can view properties" ON public.properties;
-CREATE POLICY "Public can view properties"
-  ON public.properties
-  FOR SELECT
-  TO anon, authenticated
-  USING (true);
-
-DROP POLICY IF EXISTS "Authenticated users can insert properties" ON public.properties;
-CREATE POLICY "Authenticated users can insert properties"
-  ON public.properties
-  FOR INSERT
-  TO authenticated
-  WITH CHECK (true);
-
-DROP POLICY IF EXISTS "Authenticated users can update properties" ON public.properties;
-CREATE POLICY "Authenticated users can update properties"
-  ON public.properties
-  FOR UPDATE
-  TO authenticated
-  USING (true)
-  WITH CHECK (true);
-
-DROP POLICY IF EXISTS "Authenticated users can delete properties" ON public.properties;
-CREATE POLICY "Authenticated users can delete properties"
-  ON public.properties
-  FOR DELETE
-  TO authenticated
-  USING (true);
-
--- 3. Policy Storage untuk bucket "property-images" (public read, admin authenticated write)
-DROP POLICY IF EXISTS "Public can view property images" ON storage.objects;
-CREATE POLICY "Public can view property images"
-  ON storage.objects
-  FOR SELECT
-  TO anon, authenticated
-  USING (bucket_id = 'property-images');
-
-DROP POLICY IF EXISTS "Authenticated users can upload property images" ON storage.objects;
-CREATE POLICY "Authenticated users can upload property images"
-  ON storage.objects
-  FOR INSERT
-  TO authenticated
-  WITH CHECK (bucket_id = 'property-images');
-
-DROP POLICY IF EXISTS "Authenticated users can update property images" ON storage.objects;
-CREATE POLICY "Authenticated users can update property images"
-  ON storage.objects
-  FOR UPDATE
-  TO authenticated
-  USING (bucket_id = 'property-images')
-  WITH CHECK (bucket_id = 'property-images');
-
-DROP POLICY IF EXISTS "Authenticated users can delete property images" ON storage.objects;
-CREATE POLICY "Authenticated users can delete property images"
-  ON storage.objects
-  FOR DELETE
-  TO authenticated
-  USING (bucket_id = 'property-images');
-
--- 4. Seed data properti awal dari data/properties.ts
+-- Seed data properti awal dari data/properties.ts
 INSERT INTO public.properties (
   slug,
   title,

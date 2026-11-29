@@ -1,15 +1,35 @@
 import { redirect } from "next/navigation";
-import AdminLeadsDashboard, {
-  type DbLead,
-} from "@/components/admin/AdminLeadsDashboard";
+import AdminLeadsDashboard from "@/components/admin/AdminLeadsDashboard";
+import { isValidLeadStatus, type DbLead } from "@/lib/admin-constants";
 import { getCurrentAdminProfile } from "@/lib/admin-auth";
 import { getRolePermissions } from "@/lib/rbac";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
-export default async function AdminLeadsPage() {
-  const profile = await getCurrentAdminProfile();
+const ADMIN_LEAD_COLUMNS =
+  "id, name, whatsapp, property_id, property_title, message, source, status, assigned_to, created_at";
+
+interface AdminLeadsPageProps {
+  searchParams: Promise<{
+    status?: string | string[];
+    view?: string | string[];
+  }>;
+}
+
+function getSingle(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) return value[0] ?? "";
+  return value ?? "";
+}
+
+export default async function AdminLeadsPage({
+  searchParams,
+}: AdminLeadsPageProps) {
+  const [profile, params, supabase] = await Promise.all([
+    getCurrentAdminProfile(),
+    searchParams,
+    createClient(),
+  ]);
 
   if (!profile) {
     redirect("/admin/login");
@@ -19,37 +39,36 @@ export default async function AdminLeadsPage() {
     redirect("/admin/login?error=inactive");
   }
 
-  const permissions = getRolePermissions(profile.role);
-  const supabase = await createClient();
+  const rawView = getSingle(params.view).trim().toLowerCase();
+  const viewMode = rawView === "inbox" ? "inbox" : "all";
+  const rawStatus = getSingle(params.status);
+  const initialStatusFilter = isValidLeadStatus(rawStatus)
+    ? rawStatus
+    : viewMode === "inbox"
+      ? "Baru"
+      : "all";
 
-  const { data, error } = await supabase
+  const permissions = getRolePermissions(profile.role);
+
+  let query = supabase
     .from("leads")
-    .select("*")
+    .select(ADMIN_LEAD_COLUMNS)
     .order("created_at", { ascending: false });
 
-  let leads = (data as DbLead[] | null) ?? [];
-
-  // For sales role, additionally scope to own leads if an ownership column exists
-  // (works alongside Supabase RLS policies without failing if column is absent).
-  if (permissions.ownLeadsOnly && leads.length > 0) {
-    const hasOwnerColumn = leads.some(
-      (row) =>
-        "assigned_to" in row || "sales_id" in row || "user_id" in row
-    );
-    if (hasOwnerColumn) {
-      leads = leads.filter(
-        (row) =>
-          row.assigned_to === profile.id ||
-          row.sales_id === profile.id ||
-          row.user_id === profile.id
-      );
-    }
+  if (permissions.ownLeadsOnly) {
+    query = query.eq("assigned_to", profile.id);
   }
+
+  const { data, error } = await query;
+  const leads = (data as DbLead[] | null) ?? [];
 
   return (
     <AdminLeadsDashboard
+      key={`${viewMode}:${initialStatusFilter}`}
       initialLeads={leads}
       initialError={error?.message ?? null}
+      initialStatusFilter={initialStatusFilter}
+      viewMode={viewMode}
     />
   );
 }

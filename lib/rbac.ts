@@ -88,32 +88,27 @@ export function getRoleBadgeMeta(role: AdminRole): RoleBadgeMeta {
     case "super_admin":
       return {
         label: "Super Admin",
-        badgeClass:
-          "bg-[#C8A15A]/18 text-[#E6C98F] ring-1 ring-inset ring-[#C8A15A]/40",
+        badgeClass: "adm-badge-gold border",
       };
     case "head_sales":
       return {
         label: "Head Sales",
-        badgeClass:
-          "bg-indigo-500/15 text-indigo-200 ring-1 ring-inset ring-indigo-400/35",
+        badgeClass: "adm-badge-indigo border",
       };
     case "property_admin":
       return {
         label: "Property Admin",
-        badgeClass:
-          "bg-emerald-500/15 text-emerald-200 ring-1 ring-inset ring-emerald-400/35",
+        badgeClass: "adm-badge-emerald border",
       };
     case "marketing":
       return {
         label: "Marketing",
-        badgeClass:
-          "bg-sky-500/15 text-sky-200 ring-1 ring-inset ring-sky-400/35",
+        badgeClass: "adm-badge-sky border",
       };
     case "sales":
       return {
         label: "Sales",
-        badgeClass:
-          "bg-amber-500/15 text-amber-200 ring-1 ring-inset ring-amber-400/35",
+        badgeClass: "adm-badge-amber border",
       };
   }
 }

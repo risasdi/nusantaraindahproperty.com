@@ -47,7 +47,10 @@ function renderFormattedText(text: string) {
         {parts.map((part, partIdx) => {
           if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
             return (
-              <strong key={partIdx} className="font-semibold text-[#E6C98F]">
+              <strong
+                key={partIdx}
+                className="font-semibold text-[var(--chat-bot-bold)]"
+              >
                 {part.slice(2, -2)}
               </strong>
             );
@@ -78,6 +81,20 @@ export default function PropertyChatBot({
   const scrollEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const nextIdRef = useRef(1);
+  const activeControllerRef = useRef<AbortController | null>(null);
+  const activeTimeoutRef = useRef<number | null>(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      activeControllerRef.current?.abort();
+      if (activeTimeoutRef.current !== null) {
+        window.clearTimeout(activeTimeoutRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -152,9 +169,11 @@ export default function PropertyChatBot({
     setIsTyping(true);
 
     const controller = new AbortController();
+    activeControllerRef.current = controller;
     const timeoutId = window.setTimeout(() => {
       controller.abort();
     }, 12000);
+    activeTimeoutRef.current = timeoutId;
 
     try {
       const response = await fetch("/api/chat", {
@@ -168,11 +187,13 @@ export default function PropertyChatBot({
         }),
       });
 
-      const data = (await response.json()) as {
+      const data = (await response.json().catch(() => ({}))) as {
         reply?: string;
         error?: string;
         debugError?: string;
       };
+
+      if (!isMountedRef.current) return;
 
       if (data.debugError) {
         console.error("Chat API debugError:", data.debugError);
@@ -192,6 +213,7 @@ export default function PropertyChatBot({
         },
       ]);
     } catch (err) {
+      if (!isMountedRef.current) return;
       const isTimeout = err instanceof DOMException && err.name === "AbortError";
       setMessages((prev) => [
         ...prev,
@@ -205,7 +227,15 @@ export default function PropertyChatBot({
       ]);
     } finally {
       window.clearTimeout(timeoutId);
-      setIsTyping(false);
+      if (activeTimeoutRef.current === timeoutId) {
+        activeTimeoutRef.current = null;
+      }
+      if (activeControllerRef.current === controller) {
+        activeControllerRef.current = null;
+      }
+      if (isMountedRef.current) {
+        setIsTyping(false);
+      }
     }
   };
 
@@ -217,16 +247,16 @@ export default function PropertyChatBot({
   const hasUserInteracted = messages.some((m) => m.role === "user");
 
   return (
-    <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-[9990] flex flex-col items-end">
-      {/* Dark Glassmorphism Chat Window */}
+    <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 sm:bottom-6 sm:right-6 z-[9990] flex flex-col items-end">
+      {/* Adaptive Glassmorphism Chat Window */}
       {isOpen && (
         <div
           role="dialog"
           aria-label="NIRA - Asisten Virtual Nusantara Indah"
-          className="mb-3 w-[calc(100vw-2rem)] sm:w-[390px] h-[min(76dvh,550px)] max-h-[calc(100dvh-5.75rem)] bg-[#0A1311]/92 backdrop-blur-2xl rounded-2xl sm:rounded-3xl shadow-[0_28px_70px_rgba(0,0,0,0.72)] border border-[#C8A15A]/28 flex flex-col overflow-hidden"
+          className="mb-3 w-[calc(100vw-2rem)] sm:w-[390px] h-[min(76dvh,550px)] max-h-[calc(100dvh-5.75rem)] bg-[var(--chat-window-bg)] rounded-2xl sm:rounded-3xl shadow-[0_24px_65px_rgba(0,0,0,0.45)] border border-[var(--border-gold-strong)] flex flex-col overflow-hidden"
         >
-          {/* Header */}
-          <div className="bg-gradient-to-r from-[#063D36]/80 via-[#0B1614]/95 to-[#0B1614]/95 border-b border-white/10 text-white px-4 py-3.5 flex items-center justify-between gap-2 shrink-0">
+          {/* Header (Signature Deep Emerald Brand Header) */}
+          <div className="bg-gradient-to-r from-[#063D36] via-[#082E29] to-[#0B1614] border-b border-[#C8A15A]/25 text-white px-4 py-3.5 flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-full bg-[#C8A15A]/15 border border-[#C8A15A]/45 flex items-center justify-center text-[#C8A15A] shrink-0">
                 <svg
@@ -247,7 +277,7 @@ export default function PropertyChatBot({
                 <p className="font-sans text-xs sm:text-sm font-bold tracking-wide text-white leading-tight truncate">
                   NIRA
                 </p>
-                <p className="text-[11px] text-white/65 flex items-center gap-1.5 mt-0.5 truncate">
+                <p className="text-[11px] text-white/75 flex items-center gap-1.5 mt-0.5 truncate">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block shrink-0 shadow-[0_0_8px_rgba(52,211,153,0.85)]" />
                   <span className="truncate">
                     Asisten Virtual Nusantara Indah
@@ -263,7 +293,7 @@ export default function PropertyChatBot({
                 rel="noreferrer"
                 onClick={handleWhatsAppClick}
                 title="Lanjut ke WhatsApp Marketing"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#16A34A] hover:bg-[#15803D] text-white text-[11px] font-semibold transition shadow-xs"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#16A34A] hover:bg-[#15803D] text-white text-[11px] font-semibold transition-colors shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
               >
                 <svg
                   viewBox="0 0 24 24"
@@ -280,7 +310,7 @@ export default function PropertyChatBot({
                 type="button"
                 onClick={() => setIsOpen(false)}
                 aria-label="Tutup jendela chat"
-                className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-[#C8A15A] border border-white/15 hover:border-[#C8A15A] text-white hover:text-[#070D0C] flex items-center justify-center transition cursor-pointer"
+                className="w-9 h-9 rounded-full bg-white/10 hover:bg-[#C8A15A] border border-white/20 hover:border-[#C8A15A] text-white hover:text-[#070D0C] flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A15A]"
               >
                 <svg
                   viewBox="0 0 24 24"
@@ -299,8 +329,8 @@ export default function PropertyChatBot({
             </div>
           </div>
 
-          {/* Messages Area */}
-          <div className="flex-1 min-h-0 overflow-y-auto bg-[#070D0C]/75 px-4 py-4 space-y-3">
+          {/* Messages Area (overscroll-contain prevents background scroll chaining) */}
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[var(--chat-messages-bg)] px-4 py-4 space-y-3">
             {messages.map((msg) => {
               const isUser = msg.role === "user";
               return (
@@ -312,7 +342,7 @@ export default function PropertyChatBot({
                     className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap break-words ${
                       isUser
                         ? "bg-[#C8A15A] text-[#070D0C] font-medium rounded-br-md shadow-[0_6px_18px_rgba(200,161,90,0.2)]"
-                        : "bg-[#063D36]/45 text-white/95 border border-[#C8A15A]/20 rounded-bl-md backdrop-blur-md"
+                        : "bg-[var(--chat-bot-bubble-bg)] text-[var(--chat-bot-bubble-text)] border border-[var(--border-gold)] rounded-bl-md shadow-xs"
                     }`}
                   >
                     {isUser ? msg.content : renderFormattedText(msg.content)}
@@ -324,7 +354,7 @@ export default function PropertyChatBot({
             {/* Quick Replies (shown before first user message) */}
             {!hasUserInteracted && !isTyping && (
               <div className="pt-1.5 space-y-2">
-                <p className="text-[11px] font-medium text-white/50 px-1">
+                <p className="text-[11px] font-medium text-[var(--text-muted)] px-1">
                   Pertanyaan cepat:
                 </p>
                 <div className="flex flex-wrap gap-1.5">
@@ -333,7 +363,7 @@ export default function PropertyChatBot({
                       key={prompt}
                       type="button"
                       onClick={() => void sendMessage(prompt)}
-                      className="text-left px-3 py-1.5 rounded-full bg-white/[0.05] hover:bg-[#C8A15A] border border-[#C8A15A]/35 text-white/90 hover:text-[#070D0C] text-xs font-medium transition cursor-pointer"
+                      className="text-left px-3 py-1.5 rounded-full bg-[var(--bg-surface-solid)] hover:bg-[#C8A15A] border border-[var(--border-gold-strong)] text-[var(--text-heading)] hover:text-[#070D0C] text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A15A]"
                     >
                       {prompt}
                     </button>
@@ -345,11 +375,11 @@ export default function PropertyChatBot({
             {/* Typing Indicator */}
             {isTyping && (
               <div className="flex justify-start">
-                <div className="bg-[#063D36]/45 border border-[#C8A15A]/20 rounded-2xl rounded-bl-md px-4 py-3 inline-flex items-center gap-1.5 backdrop-blur-md">
+                <div className="bg-[var(--chat-bot-bubble-bg)] border border-[var(--border-gold)] rounded-2xl rounded-bl-md px-4 py-3 inline-flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#C8A15A] animate-bounce [animation-delay:-0.3s]" />
-                  <span className="w-1.5 h-1.5 rounded-full bg-white/70 animate-bounce [animation-delay:-0.15s]" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--text-muted)] animate-bounce [animation-delay:-0.15s]" />
                   <span className="w-1.5 h-1.5 rounded-full bg-[#C8A15A] animate-bounce" />
-                  <span className="text-[11px] text-white/65 ml-1.5 font-medium">
+                  <span className="text-[11px] text-[var(--text-muted)] ml-1.5 font-medium">
                     Mengetik...
                   </span>
                 </div>
@@ -362,22 +392,23 @@ export default function PropertyChatBot({
           {/* Input Bar */}
           <form
             onSubmit={handleSubmit}
-            className="p-3 bg-[#0A1412]/95 border-t border-white/10 flex items-center gap-2 shrink-0"
+            className="p-3 bg-[var(--chat-input-bg)] border-t border-[var(--border-subtle)] flex items-center gap-2 shrink-0"
           >
             <input
               ref={inputRef}
               type="text"
+              maxLength={600}
               placeholder="Tanya Nira seputar properti..."
               value={inputValue}
               disabled={isTyping}
               onChange={(e) => setInputValue(e.target.value)}
-              className="flex-1 h-10 px-4 rounded-full border border-white/14 bg-white/[0.06] text-sm text-white placeholder:text-white/40 focus:bg-white/[0.09] focus:outline-none focus:border-[#C8A15A] focus:ring-2 focus:ring-[#C8A15A]/20 disabled:opacity-60 transition"
+              className="flex-1 h-10 px-4 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-input)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-placeholder)] focus:bg-[var(--bg-input-focus)] focus:outline-none focus:border-[#C8A15A] focus:ring-2 focus:ring-[#C8A15A]/20 disabled:opacity-60 transition-[border-color,background-color,box-shadow]"
             />
             <button
               type="submit"
               disabled={isTyping || !inputValue.trim()}
               aria-label="Kirim pesan"
-              className="w-10 h-10 rounded-full bg-[#C8A15A] hover:bg-[#D9B56F] text-[#070D0C] flex items-center justify-center shrink-0 transition disabled:opacity-40 cursor-pointer shadow-[0_6px_16px_rgba(200,161,90,0.25)]"
+              className="w-10 h-10 rounded-full bg-[#C8A15A] hover:bg-[#D9B56F] text-[#070D0C] flex items-center justify-center shrink-0 transition-colors disabled:opacity-40 cursor-pointer shadow-[0_6px_16px_rgba(200,161,90,0.25)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A15A]"
             >
               <svg
                 viewBox="0 0 24 24"
@@ -397,13 +428,13 @@ export default function PropertyChatBot({
         </div>
       )}
 
-      {/* Single Floating Dark Glassmorphism Trigger Button */}
+      {/* Single Floating Adaptive Trigger Button */}
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
         aria-label={isOpen ? "Tutup Chat Nira" : "Tanya Nira Asisten Properti"}
         aria-expanded={isOpen}
-        className="group relative inline-flex items-center gap-2 rounded-full bg-[#0B1513]/88 hover:bg-[#063D36]/92 backdrop-blur-xl text-white pl-3.5 pr-1.5 py-1.5 border border-[#C8A15A]/45 hover:border-[#C8A15A] shadow-[0_12px_32px_rgba(0,0,0,0.55)] hover:shadow-[0_14px_36px_rgba(200,161,90,0.24)] hover:-translate-y-0.5 transition-all duration-300 cursor-pointer"
+        className="group relative inline-flex items-center gap-2 rounded-full bg-[var(--chat-fab-bg)] hover:bg-[#063D36] text-[var(--chat-fab-text)] pl-3.5 pr-1.5 py-1.5 border border-[#C8A15A]/55 hover:border-[#C8A15A] shadow-[0_12px_32px_rgba(0,0,0,0.35)] hover:shadow-[0_14px_36px_rgba(200,161,90,0.28)] hover:-translate-y-0.5 transition-[background-color,border-color,transform,box-shadow] duration-250 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A15A] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-page)]"
       >
         <span className="text-xs font-semibold tracking-wide text-[#E6C98F] whitespace-nowrap">
           {isOpen ? "Tutup Chat" : "Tanya Nira"}

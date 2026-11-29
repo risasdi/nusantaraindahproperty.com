@@ -1,4 +1,8 @@
 export function formatThousands(value: number | string): string {
+  if (typeof value === "number" && !Number.isFinite(value)) {
+    return "0";
+  }
+
   const numeric =
     typeof value === "number"
       ? String(Math.round(value))
@@ -10,9 +14,12 @@ export function formatThousands(value: number | string): string {
 }
 
 export function formatRupiah(value: number): string {
+  if (!Number.isFinite(value)) {
+    return "Rp 0";
+  }
   const rounded = Math.round(value);
   const isNegative = rounded < 0;
-  const formatted = formatThousands(Math.abs(rounded));
+  const formatted = formatThousands(Math.abs(rounded)) || "0";
   return `${isNegative ? "-" : ""}Rp ${formatted}`;
 }
 

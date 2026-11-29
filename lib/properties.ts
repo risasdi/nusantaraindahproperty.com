@@ -1,3 +1,6 @@
+import { cache } from "react";
+import type { Metadata } from "next";
+import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import type { PropertySummary } from "@/components/PropertyCard";
 import {
   CLUSTER_SUKAMUKTI_CHOICES,
@@ -13,7 +16,7 @@ import {
   type PropertySearchFilter,
 } from "@/data/properties";
 import { formatRupiah } from "@/lib/format";
-import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
+import { isSupabaseConfigured } from "@/lib/supabase/server";
 
 export interface DbProperty {
   id: string;
@@ -34,6 +37,12 @@ export interface DbProperty {
   created_at: string;
 }
 
+const PROPERTY_SUMMARY_COLUMNS =
+  "id, slug, title, location, price, type, status, bedrooms, bathrooms, land_area, building_area, description, images, is_featured, created_at";
+
+const PROPERTY_DETAIL_COLUMNS =
+  "id, slug, title, location, price, type, status, bedrooms, bathrooms, land_area, building_area, description, features, images, is_featured, created_at";
+
 const LEGACY_STATIC_SLUGS = new Set([
   "cluster-sukamukti-islamic-tipe-36",
   "cluster-sukamukti-islamic-tipe-45",
@@ -43,6 +52,69 @@ const LEGACY_STATIC_SLUGS = new Set([
 
 const DEFAULT_FALLBACK_IMAGE =
   "/images/Cluster-Sukamukti-Islamic-type36/Area-luar-depan-rumah.jpeg";
+
+function createPublicSupabaseClient() {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+  if (!supabaseUrl || !supabaseAnonKey) {
+    return null;
+  }
+
+  return createSupabaseClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+    global: {
+      fetch: (input, init) =>
+        fetch(input, {
+          ...init,
+          next: { revalidate: 60 },
+        }),
+    },
+  });
+}
+
+function sanitizePostgrestFilterTerm(term: string): string {
+  // Strip PostgREST .or() delimiter characters and SQL LIKE wildcards
+  return term
+    .replace(/[,()%*_\\]/g, " ")
+    .trim()
+    .slice(0, 100);
+}
+
+function escapeSqlLikeExact(term: string): string {
+  return term.trim().slice(0, 100).replace(/[\\%_]/g, "\\$&");
+}
+
+export function buildPropertyMetadata(property: PropertyItem): Metadata {
+  return {
+    title: property.seoTitle,
+    description: property.seoDescription,
+    alternates: {
+      canonical: property.href,
+    },
+    openGraph: {
+      title: property.seoTitle,
+      description: property.seoDescription,
+      url: property.href,
+      type: "website",
+      images: [
+        {
+          url: property.thumbnail.src,
+          alt: property.thumbnail.alt,
+        },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: property.seoTitle,
+      description: property.seoDescription,
+      images: [property.thumbnail.src],
+    },
+  };
+}
 
 export function getPropertyHref(slug: string): string {
   if (LEGACY_STATIC_SLUGS.has(slug)) {
@@ -177,51 +249,56 @@ export function mapDbPropertyToSummary(
   };
 }
 
-async function fetchDbProperties(): Promise<DbProperty[] | null> {
+// Per-request deduplicated property summary fetcher (avoids duplicate full scans in a single render)
+const fetchDbProperties = cache(async (): Promise<DbProperty[] | null> => {
   if (!isSupabaseConfigured()) return null;
 
+  const supabase = createPublicSupabaseClient();
+  if (!supabase) return null;
+
   try {
-    const supabase = await createClient();
     const { data, error } = await supabase
       .from("properties")
-      .select("*")
+      .select(PROPERTY_SUMMARY_COLUMNS)
       .order("created_at", { ascending: true });
 
     if (error || !data || data.length === 0) {
       return null;
     }
 
-    return data as DbProperty[];
+    return data as unknown as DbProperty[];
   } catch {
     return null;
   }
-}
+});
 
-export async function getFeaturedProperties(): Promise<PropertySummary[]> {
-  const rows = await fetchDbProperties();
-  if (!rows) {
-    return FEATURED_PROPERTIES;
-  }
-
-  const featuredRows = rows.filter((row) => row.is_featured);
-  const source = featuredRows.length > 0 ? featuredRows : rows.slice(0, 3);
-
-  return source.map((row) => {
-    // Keep Cluster Sukamukti Islamic featured card routing to the type-choice hub
-    // when it is the legacy Tipe 36 seeded entry.
-    if (row.slug === "cluster-sukamukti-islamic-tipe-36") {
-      return mapDbPropertyToSummary(row, {
-        title: "Cluster Sukamukti Islamic",
-        facilities: ["🛏️ 2 Kamar", "🛁 1 Kamar Mandi", "📐 Tipe 36 & 45"],
-        backDescription: "Pilihan cerdas bagi keluarga modern.",
-        href: "/cluster-sukamukti-islamic",
-      });
+export const getFeaturedProperties = cache(
+  async (): Promise<PropertySummary[]> => {
+    const rows = await fetchDbProperties();
+    if (!rows) {
+      return FEATURED_PROPERTIES;
     }
-    return mapDbPropertyToSummary(row);
-  });
-}
 
-export async function getPropertyTypeOptions(): Promise<string[]> {
+    const featuredRows = rows.filter((row) => row.is_featured);
+    const source = featuredRows.length > 0 ? featuredRows : rows.slice(0, 3);
+
+    return source.map((row) => {
+      // Keep Cluster Sukamukti Islamic featured card routing to the type-choice hub
+      // when it is the legacy Tipe 36 seeded entry.
+      if (row.slug === "cluster-sukamukti-islamic-tipe-36") {
+        return mapDbPropertyToSummary(row, {
+          title: "Cluster Sukamukti Islamic",
+          facilities: ["🛏️ 2 Kamar", "🛁 1 Kamar Mandi", "📐 Tipe 36 & 45"],
+          backDescription: "Pilihan cerdas bagi keluarga modern.",
+          href: "/cluster-sukamukti-islamic",
+        });
+      }
+      return mapDbPropertyToSummary(row);
+    });
+  }
+);
+
+export const getPropertyTypeOptions = cache(async (): Promise<string[]> => {
   const rows = await fetchDbProperties();
   if (!rows) {
     return [...PROPERTY_TYPE_OPTIONS];
@@ -235,90 +312,141 @@ export async function getPropertyTypeOptions(): Promise<string[]> {
     }
   }
   return Array.from(types);
-}
+});
 
 export async function searchProperties({
   location = "",
   propertyType = "Semua Properti",
   maxPrice = MAX_SEARCH_PRICE,
 }: PropertySearchFilter): Promise<PropertySummary[]> {
-  const rows = await fetchDbProperties();
-  if (!rows) {
-    return filterFallbackProperties({ location, propertyType, maxPrice }).map(
-      toPropertySummary
-    );
-  }
+  const supabase = isSupabaseConfigured() ? createPublicSupabaseClient() : null;
 
-  const normalizedLocation = location.trim().toLowerCase();
-
-  return rows
-    .filter((row) => {
-      const matchesLocation =
-        !normalizedLocation ||
-        row.location.toLowerCase().includes(normalizedLocation) ||
-        row.title.toLowerCase().includes(normalizedLocation);
-      const matchesType =
-        !propertyType ||
-        propertyType === "Semua Properti" ||
-        (row.type ?? "").toLowerCase() === propertyType.toLowerCase();
-      const matchesPrice =
-        maxPrice >= MAX_SEARCH_PRICE || Number(row.price) <= maxPrice;
-
-      return matchesLocation && matchesType && matchesPrice;
-    })
-    .map((row) => mapDbPropertyToSummary(row));
-}
-
-export async function getPropertyDetailBySlug(
-  slug: string
-): Promise<PropertyItem | null> {
-  if (isSupabaseConfigured()) {
+  if (supabase) {
     try {
-      const supabase = await createClient();
-      const { data, error } = await supabase
+      let query = supabase
         .from("properties")
-        .select("*")
-        .eq("slug", slug)
-        .maybeSingle();
+        .select(PROPERTY_SUMMARY_COLUMNS);
 
-      if (!error && data) {
-        return mapDbPropertyToItem(data as DbProperty);
+      const safeLocation = sanitizePostgrestFilterTerm(location);
+      if (safeLocation) {
+        query = query.or(
+          `location.ilike.%${safeLocation}%,title.ilike.%${safeLocation}%`
+        );
+      }
+
+      if (propertyType && propertyType !== "Semua Properti") {
+        query = query.ilike("type", escapeSqlLikeExact(propertyType));
+      }
+
+      if (maxPrice > 0 && maxPrice < MAX_SEARCH_PRICE) {
+        query = query.lte("price", maxPrice);
+      }
+
+      const { data, error } = await query
+        .order("created_at", { ascending: true })
+        .limit(60);
+
+      if (!error && Array.isArray(data)) {
+        return (data as unknown as DbProperty[]).map((row) =>
+          mapDbPropertyToSummary(row)
+        );
       }
     } catch {
-      // Fall back to static data below
+      // Fall back to cached/static data below if query fails
     }
   }
 
-  return getFallbackPropertyBySlug(slug) ?? null;
+  return filterFallbackProperties({ location, propertyType, maxPrice }).map(
+    toPropertySummary
+  );
 }
 
-export async function getClusterSukamuktiChoices(): Promise<
-  ClusterTypeChoice[]
+export const getPropertyDetailBySlug = cache(
+  async (slug: string): Promise<PropertyItem | null> => {
+    const supabase = isSupabaseConfigured()
+      ? createPublicSupabaseClient()
+      : null;
+
+    if (supabase) {
+      try {
+        const { data, error } = await supabase
+          .from("properties")
+          .select(PROPERTY_DETAIL_COLUMNS)
+          .eq("slug", slug)
+          .maybeSingle();
+
+        if (!error && data) {
+          return mapDbPropertyToItem(data as DbProperty);
+        }
+      } catch {
+        // Fall back to static data below
+      }
+    }
+
+    return getFallbackPropertyBySlug(slug) ?? null;
+  }
+);
+
+export const getClusterSukamuktiChoices = cache(
+  async (): Promise<ClusterTypeChoice[]> => {
+    const rows = await fetchDbProperties();
+    if (!rows) {
+      return CLUSTER_SUKAMUKTI_CHOICES;
+    }
+
+    const bySlug = new Map(rows.map((row) => [row.slug, row]));
+
+    return CLUSTER_SUKAMUKTI_CHOICES.map((fallbackChoice) => {
+      const slug = fallbackChoice.href.replace(/^\//, "");
+      const row = bySlug.get(slug);
+      if (!row) return fallbackChoice;
+
+      const item = mapDbPropertyToItem(row);
+      return {
+        ...fallbackChoice,
+        priceLabel: item.priceLabel,
+        image: item.thumbnail,
+        specs: [
+          `${row.bedrooms ?? 2} Kamar`,
+          `${row.bathrooms ?? 1} Kamar Mandi`,
+          `Luas Tipe ${row.building_area ?? 36}`,
+        ],
+      };
+    });
+  }
+);
+
+export interface PublicSitemapPropertyEntry {
+  href: string;
+  lastModified: Date;
+}
+
+export async function getAllPublicPropertyEntries(): Promise<
+  PublicSitemapPropertyEntry[]
 > {
-  const rows = await fetchDbProperties();
-  if (!rows) {
-    return CLUSTER_SUKAMUKTI_CHOICES;
+  const entries = new Map<string, Date>();
+  const now = new Date();
+
+  for (const fallback of PROPERTIES) {
+    entries.set(getPropertyHref(fallback.slug), now);
   }
 
-  const bySlug = new Map(rows.map((row) => [row.slug, row]));
+  const rows = await fetchDbProperties();
+  if (rows) {
+    for (const row of rows) {
+      if (!row.slug) continue;
+      const parsed = row.created_at ? new Date(row.created_at) : now;
+      entries.set(
+        getPropertyHref(row.slug),
+        Number.isNaN(parsed.getTime()) ? now : parsed
+      );
+    }
+  }
 
-  return CLUSTER_SUKAMUKTI_CHOICES.map((fallbackChoice) => {
-    const slug = fallbackChoice.href.replace(/^\//, "");
-    const row = bySlug.get(slug);
-    if (!row) return fallbackChoice;
-
-    const item = mapDbPropertyToItem(row);
-    return {
-      ...fallbackChoice,
-      priceLabel: item.priceLabel,
-      image: item.thumbnail,
-      specs: [
-        `${row.bedrooms ?? 2} Kamar`,
-        `${row.bathrooms ?? 1} Kamar Mandi`,
-        `Luas Tipe ${row.building_area ?? 36}`,
-      ],
-    };
-  });
+  return Array.from(entries.entries()).map(([href, lastModified]) => ({
+    href,
+    lastModified,
+  }));
 }
 
 export function getStaticPropertyCount(): number {
