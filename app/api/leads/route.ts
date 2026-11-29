@@ -49,6 +49,12 @@ function getLeadsInsertClient() {
 
 export async function POST(request: Request) {
   if (!isAllowedPublicOrigin(request)) {
+    console.error("POST /api/leads blocked by Origin check:", {
+      origin: request.headers.get("origin"),
+      host: request.headers.get("host"),
+      forwardedHost: request.headers.get("x-forwarded-host"),
+      secFetchSite: request.headers.get("sec-fetch-site"),
+    });
     return NextResponse.json(
       { error: "Permintaan tidak diizinkan." },
       { status: 403 }

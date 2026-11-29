@@ -16,7 +16,8 @@ export interface SiteSettings {
 
 export const SITE_URL = (
   process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
-  "https://nusantaraindahproperty.com"
+  process.env.URL?.trim() ||
+  "https://nusantaraindahproperty.my.id"
 ).replace(/\/+$/, "");
 
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
@@ -177,38 +178,59 @@ export async function getFreshSiteSettings(): Promise<SiteSettings> {
   return queryPublicSiteSettings(true);
 }
 
-// Server-only helper for /api/chat: reads internal ai_knowledge via service-role key
+// Server-only helper for /api/chat: reads internal ai_knowledge via service-role key,
+// with safe fallback to anon getSiteSettings() and DEFAULT_SITE_SETTINGS if unavailable.
 export async function getFreshSiteSettingsWithAiKnowledge(): Promise<SiteSettings> {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
 
-  if (!supabaseUrl || !serviceRoleKey) {
-    return queryPublicSiteSettings(true);
+  if (supabaseUrl && serviceRoleKey) {
+    try {
+      const supabase = createClient(supabaseUrl, serviceRoleKey, {
+        auth: {
+          autoRefreshToken: false,
+          persistSession: false,
+        },
+        global: {
+          fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }),
+        },
+      });
+
+      const { data, error } = await supabase
+        .from("site_settings")
+        .select(SERVER_SITE_SETTINGS_COLUMNS)
+        .eq("id", 1)
+        .single();
+
+      if (!error && data) {
+        return mapRawSiteSettings(data as RawSiteSettingsRow);
+      }
+
+      if (error) {
+        console.warn(
+          "site-settings service-role query failed, falling back to public anon settings:",
+          error.message
+        );
+      }
+    } catch (err) {
+      console.warn(
+        "site-settings service-role fetch threw, falling back to public anon settings:",
+        err instanceof Error ? err.message : String(err)
+      );
+    }
+  } else {
+    console.warn(
+      "SUPABASE_SERVICE_ROLE_KEY is missing; /api/chat falling back to public anon site settings."
+    );
   }
 
   try {
-    const supabase = createClient(supabaseUrl, serviceRoleKey, {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false,
-      },
-      global: {
-        fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }),
-      },
-    });
-
-    const { data, error } = await supabase
-      .from("site_settings")
-      .select(SERVER_SITE_SETTINGS_COLUMNS)
-      .eq("id", 1)
-      .single();
-
-    if (error || !data) {
-      return queryPublicSiteSettings(true);
-    }
-
-    return mapRawSiteSettings(data as RawSiteSettingsRow);
-  } catch {
-    return queryPublicSiteSettings(true);
+    return await getSiteSettings();
+  } catch (err) {
+    console.warn(
+      "getSiteSettings fallback failed, using DEFAULT_SITE_SETTINGS:",
+      err instanceof Error ? err.message : String(err)
+    );
+    return DEFAULT_SITE_SETTINGS;
   }
 }

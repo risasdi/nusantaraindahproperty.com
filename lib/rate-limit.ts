@@ -6,6 +6,21 @@ interface RateLimitEntry {
 const buckets = new Map<string, Map<string, RateLimitEntry>>();
 const MAX_ENTRIES_PER_BUCKET = 2000;
 
+const TRUSTED_EXACT_HOSTNAMES = new Set([
+  "nusantaraindahproperty.my.id",
+  "www.nusantaraindahproperty.my.id",
+  "nusantaraindahproperty.com",
+  "www.nusantaraindahproperty.com",
+  "localhost",
+  "127.0.0.1",
+]);
+
+const TRUSTED_SUFFIX_HOSTNAMES = [
+  ".nusantaraindahproperty.my.id",
+  ".nusantaraindahproperty.com",
+  ".netlify.app",
+];
+
 export interface RateLimitResult {
   allowed: boolean;
   remaining: number;
@@ -61,6 +76,10 @@ export function checkRateLimit(
 }
 
 export function getClientIp(request: Request): string {
+  // Netlify's authoritative client IP header
+  const netlifyIp = request.headers.get("x-nf-client-connection-ip")?.trim();
+  if (netlifyIp) return netlifyIp;
+
   const forwarded = request.headers.get("x-forwarded-for");
   if (forwarded) {
     const first = forwarded.split(",")[0]?.trim();
@@ -73,49 +92,77 @@ export function getClientIp(request: Request): string {
   return "unknown";
 }
 
+function parseHostname(rawHostOrUrl: string | null | undefined): string {
+  const value = (rawHostOrUrl ?? "").split(",")[0]?.trim().toLowerCase();
+  if (!value) return "";
+
+  if (value.includes("://")) {
+    try {
+      return new URL(value).hostname.toLowerCase();
+    } catch {
+      return "";
+    }
+  }
+
+  // Strip optional :port from host header (handles IPv4/domain:port)
+  return value.replace(/:\d+$/, "");
+}
+
+function isTrustedHostname(hostname: string): boolean {
+  if (!hostname) return false;
+  if (TRUSTED_EXACT_HOSTNAMES.has(hostname)) return true;
+  return TRUSTED_SUFFIX_HOSTNAMES.some((suffix) => hostname.endsWith(suffix));
+}
+
 export function isAllowedPublicOrigin(request: Request): boolean {
-  const secFetchSite = request.headers.get("sec-fetch-site")?.toLowerCase();
+  const origin = request.headers.get("origin")?.trim() ?? "";
+  const secFetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase() ?? "";
+
+  // Collect dynamic allowed hostnames from request & Netlify/Next env vars
+  const dynamicAllowedHostnames = new Set<string>();
+  const candidates = [
+    request.headers.get("x-forwarded-host"),
+    request.headers.get("host"),
+    request.url,
+    process.env.NEXT_PUBLIC_SITE_URL,
+    process.env.URL,
+    process.env.DEPLOY_PRIME_URL,
+    process.env.SITE_URL,
+  ];
+
+  for (const candidate of candidates) {
+    const parsed = parseHostname(candidate);
+    if (parsed) {
+      dynamicAllowedHostnames.add(parsed);
+    }
+  }
+
+  // If Origin header is present, verify it against trusted domains or request/env hosts
+  if (origin) {
+    let originHostname = "";
+    try {
+      originHostname = new URL(origin).hostname.toLowerCase();
+    } catch {
+      return false;
+    }
+
+    if (
+      isTrustedHostname(originHostname) ||
+      dynamicAllowedHostnames.has(originHostname)
+    ) {
+      return true;
+    }
+
+    return false;
+  }
+
+  // When Origin is omitted (e.g., same-origin or Safari edge cases),
+  // never reject empty Sec-Fetch-Site; only reject explicit cross-site fetches.
   if (secFetchSite === "cross-site") {
     return false;
   }
 
-  const origin = request.headers.get("origin")?.trim();
-  if (!origin) {
-    return true;
-  }
-
-  let originHost = "";
-  try {
-    originHost = new URL(origin).host.toLowerCase();
-  } catch {
-    return false;
-  }
-
-  const requestHost = (
-    request.headers.get("x-forwarded-host") ||
-    request.headers.get("host") ||
-    ""
-  )
-    .split(",")[0]
-    ?.trim()
-    .toLowerCase();
-
-  if (requestHost && originHost === requestHost) {
-    return true;
-  }
-
-  const configuredSiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
-  if (configuredSiteUrl) {
-    try {
-      if (new URL(configuredSiteUrl).host.toLowerCase() === originHost) {
-        return true;
-      }
-    } catch {
-      // Ignore malformed env var
-    }
-  }
-
-  return false;
+  return true;
 }
 
 export async function readBoundedJson<T>(

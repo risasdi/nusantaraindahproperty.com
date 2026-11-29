@@ -68,6 +68,17 @@ function getErrorMessage(error: unknown): string {
   return String(error);
 }
 
+function getErrorStatus(error: unknown): number | string | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  if ("status" in error && (error as { status: unknown }).status !== undefined) {
+    return String((error as { status: unknown }).status);
+  }
+  if ("code" in error && (error as { code: unknown }).code !== undefined) {
+    return String((error as { code: unknown }).code);
+  }
+  return undefined;
+}
+
 function buildFallbackReply(settings: SiteSettings): string {
   return `Waduh, maaf banget ya Kak 🙏 Nira lagi agak padat nih sekarang. Biar Kakak nggak nunggu lama, langsung klik tombol **WhatsApp** hijau di atas ya — tim marketing ${settings.company_name} siap bantu info rumah DP 0% & jadwal survei langsung!`;
 }
@@ -205,6 +216,12 @@ ${propertiesLines}`;
 
 export async function POST(request: Request) {
   if (!isAllowedPublicOrigin(request)) {
+    console.error("POST /api/chat blocked by Origin check:", {
+      origin: request.headers.get("origin"),
+      host: request.headers.get("host"),
+      forwardedHost: request.headers.get("x-forwarded-host"),
+      secFetchSite: request.headers.get("sec-fetch-site"),
+    });
     return NextResponse.json(
       { error: "Permintaan tidak diizinkan." },
       { status: 403 }
@@ -219,6 +236,7 @@ export async function POST(request: Request) {
     RATE_LIMIT_WINDOW_MS
   );
   if (!rateLimit.allowed) {
+    console.warn("POST /api/chat rate limit exceeded:", { ip });
     return NextResponse.json(
       {
         error:
@@ -236,6 +254,10 @@ export async function POST(request: Request) {
     MAX_BODY_BYTES
   );
   if (!parsed.ok) {
+    console.warn("POST /api/chat rejected invalid body:", {
+      status: parsed.status,
+      error: parsed.error,
+    });
     return NextResponse.json(
       { error: parsed.error },
       { status: parsed.status }
@@ -244,9 +266,23 @@ export async function POST(request: Request) {
 
   const isDev = process.env.NODE_ENV !== "production";
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  const { settings, propertiesLines } = await getChatContext();
+  const { settings, propertiesLines } = await getChatContext().catch((err) => {
+    console.error("POST /api/chat getChatContext failed, using defaults:", {
+      error: getErrorMessage(err),
+    });
+    return {
+      settings: DEFAULT_SITE_SETTINGS,
+      propertiesLines: PROPERTIES.map(
+        (p) =>
+          `- ${p.name} | ${p.location} | ${formatRupiah(p.price)} | ${p.status} | ${p.specs.join(", ")}`
+      ).join("\n"),
+    };
+  });
 
   if (!apiKey) {
+    console.error(
+      "POST /api/chat configuration error: GEMINI_API_KEY environment variable is missing or empty."
+    );
     return NextResponse.json(
       {
         reply: buildFallbackReply(settings),
@@ -340,15 +376,21 @@ export async function POST(request: Request) {
         }
       } catch (modelErr) {
         lastModelError = modelErr;
-        console.warn(
-          `Chat API model "${modelName}" failed/timed out, trying next candidate:`,
-          getErrorMessage(modelErr)
-        );
+        console.error(`POST /api/chat Gemini model "${modelName}" failed:`, {
+          status: getErrorStatus(modelErr) ?? "unknown",
+          message: getErrorMessage(modelErr),
+        });
       }
     }
 
     if (!responseText) {
-      console.error("Chat API error (all models failed):", lastModelError);
+      console.error("POST /api/chat failed across all candidate models:", {
+        models: candidateModels,
+        lastStatus: getErrorStatus(lastModelError) ?? "unknown",
+        lastError: lastModelError
+          ? getErrorMessage(lastModelError)
+          : "Empty response text from model",
+      });
       return NextResponse.json(
         {
           reply: buildFallbackReply(settings),
@@ -362,7 +404,10 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ reply: responseText }, { status: 200 });
   } catch (error) {
-    console.error("Chat API error:", error);
+    console.error("POST /api/chat unexpected error:", {
+      status: getErrorStatus(error) ?? "unknown",
+      message: getErrorMessage(error),
+    });
     const rawDetail = getErrorMessage(error);
 
     return NextResponse.json(
