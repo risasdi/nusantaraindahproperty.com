@@ -2,11 +2,13 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import type {
-  SettingsTab,
-  SiteSettingsData,
-  TeamMemberRow,
+import {
+  formatAdminError,
+  type SettingsTab,
+  type SiteSettingsData,
+  type TeamMemberRow,
 } from "@/lib/admin-constants";
+import { sanitizeHttpUrl } from "@/lib/site-settings";
 import {
   ADMIN_ROLES,
   getRoleBadgeMeta,
@@ -77,7 +79,7 @@ export default function AdminSettingsDashboard({
   // --- Team Management State ---
   const [users, setUsers] = useState<TeamMemberRow[]>(initialUsers);
   const [userSearch, setUserSearch] = useState("");
-  const [busyUserId, setBusyUserId] = useState<string | null>(null);
+  const [busyUserIds, setBusyUserIds] = useState<Set<string>>(() => new Set());
   const [teamFeedback, setTeamFeedback] = useState<{
     type: "success" | "error";
     message: string;
@@ -85,7 +87,7 @@ export default function AdminSettingsDashboard({
     initialUsersError
       ? {
           type: "error",
-          message: `Gagal memuat daftar user: ${initialUsersError}`,
+          message: "Gagal memuat daftar anggota tim dari server.",
         }
       : null
   );
@@ -169,6 +171,12 @@ export default function AdminSettingsDashboard({
   const handleCreateMember = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setCreateError(null);
+
+    if (createForm.password.length < 8) {
+      setCreateError("Password minimal harus 8 karakter.");
+      return;
+    }
+
     setCreatingUser(true);
 
     try {
@@ -178,7 +186,7 @@ export default function AdminSettingsDashboard({
         body: JSON.stringify(createForm),
       });
 
-      const json = (await res.json()) as {
+      const json = (await res.json().catch(() => ({}))) as {
         user?: TeamMemberRow;
         error?: string;
       };
@@ -206,7 +214,12 @@ export default function AdminSettingsDashboard({
     member: TeamMemberRow,
     patch: { role?: AdminRole; is_active?: boolean }
   ) => {
-    setBusyUserId(member.id);
+    if (busyUserIds.has(member.id)) return;
+    setBusyUserIds((prev) => {
+      const next = new Set(prev);
+      next.add(member.id);
+      return next;
+    });
     setTeamFeedback(null);
 
     try {
@@ -216,7 +229,7 @@ export default function AdminSettingsDashboard({
         body: JSON.stringify({ id: member.id, ...patch }),
       });
 
-      const json = (await res.json()) as {
+      const json = (await res.json().catch(() => ({}))) as {
         user?: TeamMemberRow;
         error?: string;
       };
@@ -243,7 +256,11 @@ export default function AdminSettingsDashboard({
         message: "Terjadi kesalahan jaringan saat memperbarui user.",
       });
     } finally {
-      setBusyUserId(null);
+      setBusyUserIds((prev) => {
+        const next = new Set(prev);
+        next.delete(member.id);
+        return next;
+      });
     }
   };
 
@@ -251,6 +268,12 @@ export default function AdminSettingsDashboard({
     e.preventDefault();
     if (!editForm) return;
     setEditError(null);
+
+    if (editForm.password.length > 0 && editForm.password.length < 8) {
+      setEditError("Password baru minimal harus 8 karakter.");
+      return;
+    }
+
     setUpdatingUser(true);
 
     const isSelf = editForm.id === currentUserId;
@@ -267,8 +290,8 @@ export default function AdminSettingsDashboard({
         payload.is_active = editForm.is_active;
       }
 
-      if (editForm.password.trim()) {
-        payload.password = editForm.password.trim();
+      if (editForm.password.length > 0) {
+        payload.password = editForm.password;
       }
 
       const res = await fetch("/api/admin/users", {
@@ -277,7 +300,7 @@ export default function AdminSettingsDashboard({
         body: JSON.stringify(payload),
       });
 
-      const json = (await res.json()) as {
+      const json = (await res.json().catch(() => ({}))) as {
         user?: TeamMemberRow;
         error?: string;
       };
@@ -293,9 +316,10 @@ export default function AdminSettingsDashboard({
       setEditForm(null);
       setTeamFeedback({
         type: "success",
-        message: editForm.password.trim()
-          ? `Profil & password "${json.user.full_name || json.user.email}" berhasil diperbarui.`
-          : `Profil "${json.user.full_name || json.user.email}" berhasil diperbarui.`,
+        message:
+          editForm.password.length > 0
+            ? `Profil & password "${json.user.full_name || json.user.email}" berhasil diperbarui.`
+            : `Profil "${json.user.full_name || json.user.email}" berhasil diperbarui.`,
       });
       router.refresh();
     } catch {
@@ -309,21 +333,46 @@ export default function AdminSettingsDashboard({
     e.preventDefault();
     setSettingsFeedback(null);
 
-    const parsedRate = parseFloat(siteForm.kpr_interest_rate);
-    if (Number.isNaN(parsedRate) || parsedRate < 0) {
+    const parsedRate = Number(siteForm.kpr_interest_rate);
+    if (!Number.isFinite(parsedRate) || parsedRate < 0 || parsedRate > 30) {
       setSettingsFeedback({
         type: "error",
-        message: "Suku bunga KPR default harus berupa angka valid (misal: 5.5).",
+        message: "Suku bunga KPR default harus antara 0% hingga 30%.",
       });
       return;
     }
 
     const cleanedWhatsapp = siteForm.whatsapp_number.replace(/[^0-9]/g, "");
-    if (cleanedWhatsapp.length < 9) {
+    if (cleanedWhatsapp.length < 9 || cleanedWhatsapp.length > 16) {
       setSettingsFeedback({
         type: "error",
         message:
-          "Nomor WhatsApp marketing harus menggunakan format angka valid (misal: 6285121186505).",
+          "Nomor WhatsApp marketing harus terdiri dari 9–16 digit angka (misal: 6285121186505).",
+      });
+      return;
+    }
+
+    const socialInputs = [
+      { label: "Instagram", raw: siteForm.instagram_url.trim() },
+      { label: "TikTok", raw: siteForm.tiktok_url.trim() },
+      { label: "Facebook", raw: siteForm.facebook_url.trim() },
+    ];
+
+    for (const item of socialInputs) {
+      if (item.raw && !sanitizeHttpUrl(item.raw)) {
+        setSettingsFeedback({
+          type: "error",
+          message: `Tautan ${item.label} harus menggunakan protokol https:// atau http:// yang valid.`,
+        });
+        return;
+      }
+    }
+
+    const trimmedKnowledge = siteForm.ai_knowledge.trim();
+    if (trimmedKnowledge.length > 2000) {
+      setSettingsFeedback({
+        type: "error",
+        message: "Knowledge Base NIRA AI maksimal 2.000 karakter.",
       });
       return;
     }
@@ -340,10 +389,10 @@ export default function AdminSettingsDashboard({
           office_address: siteForm.office_address.trim(),
           operating_hours: siteForm.operating_hours.trim(),
           kpr_interest_rate: parsedRate,
-          instagram_url: siteForm.instagram_url.trim(),
-          tiktok_url: siteForm.tiktok_url.trim(),
-          facebook_url: siteForm.facebook_url.trim(),
-          ai_knowledge: siteForm.ai_knowledge.trim(),
+          instagram_url: sanitizeHttpUrl(siteForm.instagram_url),
+          tiktok_url: sanitizeHttpUrl(siteForm.tiktok_url),
+          facebook_url: sanitizeHttpUrl(siteForm.facebook_url),
+          ai_knowledge: trimmedKnowledge,
           updated_at: new Date().toISOString(),
         },
         { onConflict: "id" }
@@ -353,18 +402,24 @@ export default function AdminSettingsDashboard({
         throw error;
       }
 
-      setSiteForm((prev) => ({ ...prev, whatsapp_number: cleanedWhatsapp }));
+      setSiteForm((prev) => ({
+        ...prev,
+        whatsapp_number: cleanedWhatsapp,
+        instagram_url: sanitizeHttpUrl(prev.instagram_url),
+        tiktok_url: sanitizeHttpUrl(prev.tiktok_url),
+        facebook_url: sanitizeHttpUrl(prev.facebook_url),
+        ai_knowledge: trimmedKnowledge,
+      }));
       setSettingsFeedback({
         type: "success",
         message: "Pengaturan website berhasil disimpan ke Supabase.",
       });
       router.refresh();
     } catch (err) {
-      const msg =
-        err && typeof err === "object" && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Gagal menyimpan pengaturan website.";
-      setSettingsFeedback({ type: "error", message: msg });
+      setSettingsFeedback({
+        type: "error",
+        message: formatAdminError(err, "Gagal menyimpan pengaturan website."),
+      });
     } finally {
       setSavingSettings(false);
     }
@@ -561,7 +616,7 @@ export default function AdminSettingsDashboard({
                   ) : (
                     filteredUsers.map((member) => {
                       const isSelf = member.id === currentUserId;
-                      const isBusy = busyUserId === member.id;
+                      const isBusy = busyUserIds.has(member.id);
                       const normalizedRole = normalizeAdminRole(member.role);
                       const roleMeta = getRoleBadgeMeta(normalizedRole);
                       const displayName =
@@ -953,6 +1008,7 @@ export default function AdminSettingsDashboard({
                 <textarea
                   id="setting-ai-knowledge"
                   rows={7}
+                  maxLength={2000}
                   placeholder="Contoh:&#10;- Promo bulan ini: KPR DP 0%, All-in Booking Fee Rp 1 juta, bebas biaya BPHTB & AJB.&#10;- Bank rekanan: BSI, BTN Syariah, BCA, Mandiri, BTN.&#10;- Syarat KPR: KTP, KK, slip gaji 3 bulan terakhir / rekening koran usaha."
                   value={siteForm.ai_knowledge}
                   onChange={(e) =>
@@ -1062,12 +1118,13 @@ export default function AdminSettingsDashboard({
 
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--adm-text-secondary)] mb-1.5">
-                    Password * (min. 6 karakter)
+                    Password * (min. 8 karakter)
                   </label>
                   <input
                     type="password"
                     required
-                    minLength={6}
+                    minLength={8}
+                    maxLength={128}
                     placeholder="••••••••"
                     value={createForm.password}
                     onChange={(e) =>
@@ -1240,8 +1297,9 @@ export default function AdminSettingsDashboard({
                   </label>
                   <input
                     type="password"
-                    minLength={6}
-                    placeholder="Minimal 6 karakter"
+                    minLength={8}
+                    maxLength={128}
+                    placeholder="Minimal 8 karakter"
                     value={editForm.password}
                     onChange={(e) =>
                       setEditForm((prev) =>

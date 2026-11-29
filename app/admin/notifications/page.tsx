@@ -29,7 +29,8 @@ export default async function AdminNotificationsPage() {
   let query = supabase
     .from("leads")
     .select(NOTIFICATION_LEAD_COLUMNS)
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .limit(500);
 
   if (permissions.ownLeadsOnly) {
     query = query.eq("assigned_to", profile.id);

@@ -94,3 +94,136 @@ export function formatNotificationBadge(count: number): string | null {
   const normalized = Math.floor(count);
   return normalized > 99 ? "99+" : String(normalized);
 }
+
+const PROPERTY_IMAGES_PUBLIC_PREFIX = "/storage/v1/object/public/property-images/";
+
+const ALLOWED_SUPABASE_IMAGE_HOSTS = new Set<string>(
+  [
+    "maaavsldazcdmhxdhszr.supabase.co",
+    (() => {
+      const raw = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+      if (!raw) return "";
+      try {
+        return new URL(raw).hostname.toLowerCase();
+      } catch {
+        return "";
+      }
+    })(),
+  ].filter(Boolean)
+);
+
+export function isValidAdminImageUrl(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 1000) return false;
+
+  // Local static public asset under /images/ (no path traversal)
+  if (trimmed.startsWith("/images/")) {
+    return !trimmed.includes("..") && !trimmed.includes("\\");
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      ALLOWED_SUPABASE_IMAGE_HOSTS.has(host) &&
+      parsed.pathname.startsWith("/storage/v1/object/public/")
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function extractPropertyStoragePath(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.startsWith("/images/")) {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return null;
+    const host = parsed.hostname.toLowerCase();
+    if (!ALLOWED_SUPABASE_IMAGE_HOSTS.has(host)) return null;
+    if (!parsed.pathname.startsWith(PROPERTY_IMAGES_PUBLIC_PREFIX)) {
+      return null;
+    }
+
+    const relativePath = decodeURIComponent(
+      parsed.pathname.slice(PROPERTY_IMAGES_PUBLIC_PREFIX.length)
+    ).replace(/^\/+/, "");
+
+    if (!relativePath || relativePath.includes("..")) {
+      return null;
+    }
+    return relativePath;
+  } catch {
+    return null;
+  }
+}
+
+export function sanitizeAdminRedirectPath(
+  raw: string | null | undefined
+): string {
+  const value = (raw ?? "").trim();
+  if (!value) return "/admin";
+  if (
+    value.startsWith("/admin") &&
+    !value.startsWith("//") &&
+    !value.includes("\\") &&
+    !value.includes("://") &&
+    value !== "/admin/login" &&
+    !value.startsWith("/admin/login?")
+  ) {
+    return value;
+  }
+  return "/admin";
+}
+
+export function formatAdminError(err: unknown, fallback: string): string {
+  const code =
+    err && typeof err === "object" && "code" in err
+      ? String((err as { code: unknown }).code)
+      : "";
+  const rawMessage =
+    err instanceof Error
+      ? err.message
+      : err && typeof err === "object" && "message" in err
+        ? String((err as { message: unknown }).message)
+        : "";
+  const lower = rawMessage.toLowerCase();
+
+  if (code === "23505" || lower.includes("duplicate key")) {
+    return "Data duplikat terdeteksi. Pastikan nilai unik tidak bertabrakan.";
+  }
+  if (
+    code === "42501" ||
+    lower.includes("row-level security") ||
+    lower.includes("permission denied")
+  ) {
+    return "Akses ditolak. Akun Anda tidak memiliki izin untuk melakukan tindakan ini.";
+  }
+  if (code === "23514" || lower.includes("check constraint")) {
+    return "Format atau rentang data tidak valid. Mohon periksa kembali isian formulir.";
+  }
+  if (code === "22P02") {
+    return "Format data tidak sesuai. Mohon periksa kembali isian Anda.";
+  }
+  if (
+    lower.includes("already been registered") ||
+    lower.includes("user already registered")
+  ) {
+    return "Email tersebut sudah terdaftar pada sistem.";
+  }
+  if (lower.includes("invalid email")) {
+    return "Format alamat email tidak valid.";
+  }
+  if (lower.includes("password should be at least")) {
+    return "Password minimal harus 8 karakter.";
+  }
+  if (lower.includes("mime type") || lower.includes("file size")) {
+    return "File gambar tidak didukung atau melebihi batas ukuran 5 MB.";
+  }
+
+  return fallback;
+}

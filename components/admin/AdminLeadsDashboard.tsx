@@ -3,7 +3,11 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LEAD_STATUSES, type DbLead } from "@/lib/admin-constants";
+import {
+  formatAdminError,
+  LEAD_STATUSES,
+  type DbLead,
+} from "@/lib/admin-constants";
 import { formatDateTimeWIB } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
 import { useAdminActions } from "./AdminShell";
@@ -72,7 +76,9 @@ export default function AdminLeadsDashboard({
   const [leads, setLeads] = useState<DbLead[]>(initialLeads);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>(initialStatusFilter);
-  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
+  const [updatingStatusIds, setUpdatingStatusIds] = useState<Set<string>>(
+    () => new Set()
+  );
   const [deleteTarget, setDeleteTarget] = useState<DbLead | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -82,7 +88,7 @@ export default function AdminLeadsDashboard({
     initialError
       ? {
           type: "error",
-          message: `Gagal memuat data leads dari Supabase: ${initialError}`,
+          message: "Gagal memuat data leads dari Supabase. Silakan muat ulang halaman.",
         }
       : null
   );
@@ -105,9 +111,13 @@ export default function AdminLeadsDashboard({
   }, [deleteTarget, deleting]);
 
   const handleStatusChange = async (lead: DbLead, nextStatus: string) => {
-    if (!canUpdateLeads) return;
+    if (!canUpdateLeads || updatingStatusIds.has(lead.id)) return;
     const prevStatus = lead.status;
-    setUpdatingStatusId(lead.id);
+    setUpdatingStatusIds((prev) => {
+      const next = new Set(prev);
+      next.add(lead.id);
+      return next;
+    });
     setLeads((prev) =>
       prev.map((item) =>
         item.id === lead.id ? { ...item, status: nextStatus } : item
@@ -134,13 +144,16 @@ export default function AdminLeadsDashboard({
           item.id === lead.id ? { ...item, status: prevStatus } : item
         )
       );
-      const msg =
-        err && typeof err === "object" && "message" in err
-          ? String((err as { message: string }).message)
-          : "Gagal memperbarui status lead.";
-      setFeedback({ type: "error", message: msg });
+      setFeedback({
+        type: "error",
+        message: formatAdminError(err, "Gagal memperbarui status lead."),
+      });
     } finally {
-      setUpdatingStatusId(null);
+      setUpdatingStatusIds((prev) => {
+        const next = new Set(prev);
+        next.delete(lead.id);
+        return next;
+      });
     }
   };
 
@@ -165,11 +178,10 @@ export default function AdminLeadsDashboard({
       setDeleteTarget(null);
       router.refresh();
     } catch (err) {
-      const msg =
-        err && typeof err === "object" && "message" in err
-          ? String((err as { message: string }).message)
-          : "Gagal menghapus data lead.";
-      setFeedback({ type: "error", message: msg });
+      setFeedback({
+        type: "error",
+        message: formatAdminError(err, "Gagal menghapus data lead."),
+      });
       setDeleteTarget(null);
     } finally {
       setDeleting(false);
@@ -503,7 +515,117 @@ export default function AdminLeadsDashboard({
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Card View (< md) */}
+        <div className="md:hidden divide-y divide-[var(--adm-border)]">
+          {filteredLeads.length === 0 ? (
+            <div className="py-12 px-5 text-center text-[var(--adm-text-muted)]">
+              <p className="font-semibold text-sm text-[var(--adm-text)]">
+                {leads.length === 0
+                  ? "Belum ada leads yang masuk"
+                  : "Tidak ada leads yang cocok dengan filter"}
+              </p>
+              <p className="text-xs text-[var(--adm-text-muted)] mt-1">
+                {leads.length === 0
+                  ? "Leads baru dari formulir Homepage dan halaman Detail Properti akan otomatis muncul di sini."
+                  : "Coba ubah kata kunci pencarian atau pilih tab status lainnya."}
+              </p>
+            </div>
+          ) : (
+            filteredLeads.map((lead) => {
+              const isUpdating = updatingStatusIds.has(lead.id);
+
+              return (
+                <div key={lead.id} className="p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-sm text-[var(--adm-text)] truncate">
+                        {lead.name}
+                      </p>
+                      <p className="text-xs text-[var(--adm-gold)] font-mono mt-0.5 tabular-nums">
+                        {lead.whatsapp}
+                      </p>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-md bg-[var(--adm-surface-subtle)] border border-[var(--adm-border)] text-[10px] font-semibold text-[var(--adm-text-muted)] shrink-0">
+                      {lead.source || "Website"}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1 text-xs">
+                    <p className="font-medium text-[var(--adm-text-secondary)]">
+                      {lead.property_title || "General Inquiry"}
+                    </p>
+                    <p className="text-[var(--adm-text-secondary)] leading-relaxed whitespace-pre-line">
+                      {lead.message?.trim() || (
+                        <span className="text-[var(--adm-text-muted)] italic">
+                          Tidak ada pesan tambahan
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-[11px] tabular-nums text-[var(--adm-text-muted)] pt-0.5">
+                      {formatDateTimeWIB(lead.created_at)}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    {canUpdateLeads ? (
+                      <select
+                        aria-label={`Ubah status ${lead.name}`}
+                        value={lead.status}
+                        disabled={isUpdating}
+                        onChange={(e) =>
+                          handleStatusChange(lead, e.target.value)
+                        }
+                        className={`h-8 px-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 focus:outline-none ${getStatusSelectClasses(
+                          lead.status
+                        )}`}
+                      >
+                        {LEAD_STATUSES.map((status) => (
+                          <option key={status} value={status}>
+                            {status}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span
+                        className={`inline-flex items-center px-2.5 py-1 rounded-xl border text-xs font-semibold ${getStatusSelectClasses(
+                          lead.status
+                        )}`}
+                      >
+                        {lead.status}
+                      </span>
+                    )}
+
+                    <div className="inline-flex items-center gap-1.5">
+                      <a
+                        href={buildWhatsAppUrl(lead)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl adm-badge-emerald border text-xs font-semibold hover:opacity-90 transition-opacity"
+                      >
+                        <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span>Chat WA</span>
+                      </a>
+                      {canDeleteLeads && (
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(lead)}
+                          title="Hapus lead"
+                          aria-label={`Hapus lead ${lead.name}`}
+                          className="inline-flex items-center justify-center w-8 h-8 rounded-xl adm-badge-rose border hover:opacity-85 transition-opacity cursor-pointer"
+                        >
+                          <TrashIcon className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop Table View (md+) */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-[var(--adm-surface-subtle)] border-b border-[var(--adm-border)] text-[var(--adm-text-muted)] text-[11px] uppercase tracking-wider">
@@ -536,7 +658,7 @@ export default function AdminLeadsDashboard({
                 </tr>
               ) : (
                 filteredLeads.map((lead) => {
-                  const isUpdating = updatingStatusId === lead.id;
+                  const isUpdating = updatingStatusIds.has(lead.id);
 
                   return (
                     <tr
@@ -591,7 +713,7 @@ export default function AdminLeadsDashboard({
                             onChange={(e) =>
                               handleStatusChange(lead, e.target.value)
                             }
-                            className={`h-8 px-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 focus:outline-none ${getStatusSelectClasses(
+                            className={`h-8 px-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 focus:outline-none ${getStatusSelectClasses(
                               lead.status
                             )}`}
                           >
@@ -603,7 +725,7 @@ export default function AdminLeadsDashboard({
                           </select>
                         ) : (
                           <span
-                            className={`inline-flex items-center px-2.5 py-1 rounded-lg border text-xs font-semibold ${getStatusSelectClasses(
+                            className={`inline-flex items-center px-2.5 py-1 rounded-xl border text-xs font-semibold ${getStatusSelectClasses(
                               lead.status
                             )}`}
                           >
@@ -619,9 +741,9 @@ export default function AdminLeadsDashboard({
                             href={buildWhatsAppUrl(lead)}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-semibold transition-colors"
+                            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl adm-badge-emerald border text-xs font-semibold hover:opacity-90 transition-opacity"
                           >
-                            <WhatsAppIcon className="w-3.5 h-3.5 text-white shrink-0" />
+                            <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
                             <span>Chat WA</span>
                           </a>
                           {canDeleteLeads && (
@@ -630,7 +752,7 @@ export default function AdminLeadsDashboard({
                               onClick={() => setDeleteTarget(lead)}
                               title="Hapus lead"
                               aria-label={`Hapus lead ${lead.name}`}
-                              className="inline-flex items-center justify-center w-8 h-8 rounded-lg adm-badge-rose border hover:opacity-85 transition-opacity cursor-pointer"
+                              className="inline-flex items-center justify-center w-8 h-8 rounded-xl adm-badge-rose border hover:opacity-85 transition-opacity cursor-pointer"
                             >
                               <TrashIcon className="w-3.5 h-3.5" />
                             </button>

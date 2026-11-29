@@ -38,6 +38,19 @@ const MONTHS_ID = [
   "Des",
 ] as const;
 
+export function formatDateWIB(isoString: string): string {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return "-";
+
+  // Deterministic WIB (UTC+7) date so SSR (UTC) and client (WIB) match identically
+  const wib = new Date(date.getTime() + 7 * 60 * 60 * 1000);
+  const day = String(wib.getUTCDate()).padStart(2, "0");
+  const month = MONTHS_ID[wib.getUTCMonth()];
+  const year = wib.getUTCFullYear();
+
+  return `${day} ${month} ${year}`;
+}
+
 export function formatDateTimeWIB(isoString: string): string {
   const date = new Date(isoString);
   if (Number.isNaN(date.getTime())) return "-";

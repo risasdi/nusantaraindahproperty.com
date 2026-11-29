@@ -25,10 +25,11 @@ interface ChatRequestBody {
   messages?: unknown;
 }
 
-// Valid official Gemini Flash models (primary fast model + reliable fallback)
+// Active Gemini Flash models (primary fast model + reliable fallbacks)
 const DEFAULT_CANDIDATE_MODELS = [
-  "gemini-2.5-flash",
-  "gemini-2.0-flash",
+  "gemini-3.8-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-3.6-flash",
 ] as const;
 
 const MODEL_TIMEOUT_MS = 7500;
@@ -57,7 +58,7 @@ function getCandidateModels(): string[] {
   return [
     configured,
     ...DEFAULT_CANDIDATE_MODELS.filter((m) => m !== configured),
-  ].slice(0, 2);
+  ].slice(0, 3);
 }
 
 function getErrorMessage(error: unknown): string {

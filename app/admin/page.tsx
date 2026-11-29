@@ -28,7 +28,8 @@ export default async function AdminPage() {
     supabase
       .from("properties")
       .select(ADMIN_PROPERTY_COLUMNS)
-      .order("created_at", { ascending: false }),
+      .order("created_at", { ascending: false })
+      .limit(200),
     getAdminAnalyticsOverviewData(7),
   ]);
 

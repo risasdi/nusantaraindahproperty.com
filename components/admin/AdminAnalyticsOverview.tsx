@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -15,11 +15,12 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { formatAdminError } from "@/lib/admin-constants";
 import type {
   AnalyticsDailySummaryRow,
   AnalyticsTopPropertyRow,
 } from "@/lib/analytics-server";
-import { formatRupiah } from "@/lib/format";
+import { formatDateWIB, formatRupiah } from "@/lib/format";
 import type { DbProperty } from "@/lib/properties";
 import { createClient } from "@/lib/supabase/client";
 import { useAdminActions } from "./AdminShell";
@@ -58,17 +59,7 @@ function formatDateKeyShort(dateKey: string): string {
 }
 
 function formatCreatedShort(iso: string): string {
-  try {
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return "-";
-    return d.toLocaleDateString("id-ID", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-    });
-  } catch {
-    return "-";
-  }
+  return formatDateWIB(iso);
 }
 
 function formatCompactPriceRange(minPrice: number, maxPrice: number): string {
@@ -228,6 +219,15 @@ export default function AdminAnalyticsOverview({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(initialError);
   const [analyticsHighlight, setAnalyticsHighlight] = useState(false);
+  const requestSeqRef = useRef(0);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   // Smooth scroll + brief visual ring when user clicks "Analitik" in sidebar
   useEffect(() => {
@@ -264,6 +264,7 @@ export default function AdminAnalyticsOverview({
   }, []);
 
   const loadRangeFromRpc = useCallback(async (targetDays: DateRangeDays) => {
+    const seq = ++requestSeqRef.current;
     setLoading(true);
     setErrorMsg(null);
     try {
@@ -276,6 +277,7 @@ export default function AdminAnalyticsOverview({
         }),
       ]);
 
+      if (!isMountedRef.current || requestSeqRef.current !== seq) return;
       if (dailyRes.error) throw dailyRes.error;
       if (topRes.error) throw topRes.error;
 
@@ -312,13 +314,14 @@ export default function AdminAnalyticsOverview({
         },
       }));
     } catch (err) {
-      const msg =
-        err && typeof err === "object" && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Gagal memuat data analitik dari RPC Supabase.";
-      setErrorMsg(msg);
+      if (!isMountedRef.current || requestSeqRef.current !== seq) return;
+      setErrorMsg(
+        formatAdminError(err, "Gagal memuat data analitik dari Supabase.")
+      );
     } finally {
-      setLoading(false);
+      if (isMountedRef.current && requestSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
   }, []);
 

@@ -31,9 +31,15 @@ export interface RoleBadgeMeta {
 
 const ROLE_SET = new Set<string>(ADMIN_ROLES);
 
+export function isKnownAdminRole(
+  role: string | null | undefined
+): role is AdminRole {
+  return Boolean(role && ROLE_SET.has(role));
+}
+
 export function normalizeAdminRole(role: string | null | undefined): AdminRole {
-  if (role && ROLE_SET.has(role)) {
-    return role as AdminRole;
+  if (isKnownAdminRole(role)) {
+    return role;
   }
   return "marketing";
 }

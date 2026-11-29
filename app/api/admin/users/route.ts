@@ -1,9 +1,24 @@
 import { NextResponse } from "next/server";
+import { formatAdminError } from "@/lib/admin-constants";
+import {
+  checkRateLimit,
+  getClientIp,
+  isAllowedPublicOrigin,
+  readBoundedJson,
+} from "@/lib/rate-limit";
 import { ADMIN_ROLES, type AdminRole } from "@/lib/rbac";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 const VALID_ROLES = new Set<string>(ADMIN_ROLES);
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const MAX_BODY_BYTES = 16 * 1024; // 16 KB
+const MUTATION_RATE_LIMIT_MAX = 30;
+const MUTATION_RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000; // 5 minutes
+const BAN_DURATION_INACTIVE = "876000h"; // ~100 years
 
 async function requireSuperAdmin(): Promise<
   | { ok: true; userId: string }
@@ -12,9 +27,10 @@ async function requireSuperAdmin(): Promise<
   const supabase = await createClient();
   const {
     data: { user },
+    error: authError,
   } = await supabase.auth.getUser();
 
-  if (!user) {
+  if (authError || !user) {
     return {
       ok: false,
       response: NextResponse.json(
@@ -24,17 +40,22 @@ async function requireSuperAdmin(): Promise<
     };
   }
 
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from("profiles")
     .select("role, is_active")
     .eq("id", user.id)
     .maybeSingle();
 
-  if (!profile || profile.is_active === false || profile.role !== "super_admin") {
+  if (
+    profileError ||
+    !profile ||
+    profile.is_active !== true ||
+    profile.role !== "super_admin"
+  ) {
     return {
       ok: false,
       response: NextResponse.json(
-        { error: "Forbidden. Hanya Super Admin yang memiliki akses." },
+        { error: "Forbidden. Hanya Super Admin aktif yang memiliki akses." },
         { status: 403 }
       ),
     };
@@ -43,7 +64,19 @@ async function requireSuperAdmin(): Promise<
   return { ok: true, userId: user.id };
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const ip = getClientIp(request);
+  const rateLimit = checkRateLimit("admin-users-read", ip, 60, 60_000);
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: "Terlalu banyak permintaan. Coba lagi sebentar lagi." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rateLimit.retryAfterSeconds) },
+      }
+    );
+  }
+
   const authCheck = await requireSuperAdmin();
   if (!authCheck.ok) return authCheck.response;
 
@@ -52,48 +85,103 @@ export async function GET() {
     const { data, error } = await supabase
       .from("profiles")
       .select("id, email, full_name, role, is_active, created_at")
-      .order("created_at", { ascending: true });
+      .order("created_at", { ascending: true })
+      .limit(200);
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
-    }
-
-    return NextResponse.json({ users: data ?? [] });
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Gagal memuat daftar user.";
-    return NextResponse.json({ error: message }, { status: 500 });
-  }
-}
-
-interface CreateUserBody {
-  full_name?: string;
-  email?: string;
-  password?: string;
-  role?: string;
-}
-
-export async function POST(request: Request) {
-  const authCheck = await requireSuperAdmin();
-  if (!authCheck.ok) return authCheck.response;
-
-  try {
-    const body = (await request.json()) as CreateUserBody;
-    const fullName = body.full_name?.trim() ?? "";
-    const email = body.email?.trim().toLowerCase() ?? "";
-    const password = body.password ?? "";
-    const role = (body.role?.trim() ?? "sales") as AdminRole;
-
-    if (!fullName || !email || !password) {
+      console.error("GET /api/admin/users query error:", error.message);
       return NextResponse.json(
-        { error: "Nama lengkap, email, dan password wajib diisi." },
+        { error: formatAdminError(error, "Gagal memuat daftar user.") },
         { status: 400 }
       );
     }
 
-    if (password.length < 6) {
+    return NextResponse.json({ users: data ?? [] });
+  } catch (err) {
+    console.error("GET /api/admin/users unexpected error:", err);
+    return NextResponse.json(
+      { error: "Gagal memuat daftar user." },
+      { status: 500 }
+    );
+  }
+}
+
+interface CreateUserBody {
+  full_name?: unknown;
+  email?: unknown;
+  password?: unknown;
+  role?: unknown;
+}
+
+export async function POST(request: Request) {
+  if (!isAllowedPublicOrigin(request)) {
+    console.error("POST /api/admin/users blocked by Origin check:", {
+      origin: request.headers.get("origin"),
+      host: request.headers.get("host"),
+      forwardedHost: request.headers.get("x-forwarded-host"),
+    });
+    return NextResponse.json(
+      { error: "Permintaan tidak diizinkan." },
+      { status: 403 }
+    );
+  }
+
+  const ip = getClientIp(request);
+  const rateLimit = checkRateLimit(
+    "admin-users-mutate",
+    ip,
+    MUTATION_RATE_LIMIT_MAX,
+    MUTATION_RATE_LIMIT_WINDOW_MS
+  );
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: "Terlalu banyak perubahan dalam waktu singkat. Coba lagi nanti." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rateLimit.retryAfterSeconds) },
+      }
+    );
+  }
+
+  const authCheck = await requireSuperAdmin();
+  if (!authCheck.ok) return authCheck.response;
+
+  const parsed = await readBoundedJson<CreateUserBody>(request, MAX_BODY_BYTES);
+  if (!parsed.ok) {
+    return NextResponse.json(
+      { error: parsed.error },
+      { status: parsed.status }
+    );
+  }
+
+  try {
+    const body = parsed.data;
+    const fullName =
+      typeof body.full_name === "string" ? body.full_name.trim() : "";
+    const email =
+      typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    const password = typeof body.password === "string" ? body.password : "";
+    const role = (
+      typeof body.role === "string" ? body.role.trim() : "sales"
+    ) as AdminRole;
+
+    if (!fullName || fullName.length > 120) {
       return NextResponse.json(
-        { error: "Password minimal harus 6 karakter." },
+        { error: "Nama lengkap wajib diisi (maksimal 120 karakter)." },
+        { status: 400 }
+      );
+    }
+
+    if (!email || email.length > 254 || !EMAIL_REGEX.test(email)) {
+      return NextResponse.json(
+        { error: "Format alamat email tidak valid." },
+        { status: 400 }
+      );
+    }
+
+    if (password.length < 8 || password.length > 128) {
+      return NextResponse.json(
+        { error: "Password harus terdiri dari 8 hingga 128 karakter." },
         { status: 400 }
       );
     }
@@ -118,16 +206,19 @@ export async function POST(request: Request) {
       });
 
     if (createError || !created.user) {
+      console.error(
+        "POST /api/admin/users auth.createUser error:",
+        createError?.message
+      );
       return NextResponse.json(
-        { error: createError?.message ?? "Gagal membuat user baru." },
+        {
+          error: formatAdminError(createError, "Gagal membuat akun baru."),
+        },
         { status: 400 }
       );
     }
 
     const newUserId = created.user.id;
-
-    // Ensure full_name, email, role, and is_active are persisted in public.profiles
-    // Try with authenticated super_admin session first (respecting RLS), then fallback to service_role
     const sessionClient = await createClient();
     let profileRow = null;
 
@@ -167,9 +258,24 @@ export async function POST(request: Request) {
           .single();
 
       if (adminUpsertError) {
+        console.error(
+          "POST /api/admin/users profile upsert failed, rolling back auth user:",
+          adminUpsertError.message
+        );
+        // Rollback orphan auth.users record so email is not permanently stuck
+        try {
+          await adminClient.auth.admin.deleteUser(newUserId);
+        } catch (rollbackErr) {
+          console.error(
+            "POST /api/admin/users rollback deleteUser failed:",
+            rollbackErr
+          );
+        }
+
         return NextResponse.json(
           {
-            error: `User Auth berhasil dibuat, tetapi gagal menyimpan profil: ${adminUpsertError.message}`,
+            error:
+              "Gagal menyimpan profil akun baru. Perubahan telah dibatalkan, silakan coba lagi.",
           },
           { status: 500 }
         );
@@ -179,39 +285,89 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ user: profileRow }, { status: 201 });
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Terjadi kesalahan saat membuat user.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("POST /api/admin/users unexpected error:", err);
+    return NextResponse.json(
+      { error: "Terjadi kesalahan saat membuat akun." },
+      { status: 500 }
+    );
   }
 }
 
 interface UpdateUserBody {
-  id?: string;
-  full_name?: string;
-  email?: string;
-  password?: string;
-  role?: string;
-  is_active?: boolean;
+  id?: unknown;
+  full_name?: unknown;
+  email?: unknown;
+  password?: unknown;
+  role?: unknown;
+  is_active?: unknown;
 }
 
 export async function PATCH(request: Request) {
+  if (!isAllowedPublicOrigin(request)) {
+    console.error("PATCH /api/admin/users blocked by Origin check:", {
+      origin: request.headers.get("origin"),
+      host: request.headers.get("host"),
+      forwardedHost: request.headers.get("x-forwarded-host"),
+    });
+    return NextResponse.json(
+      { error: "Permintaan tidak diizinkan." },
+      { status: 403 }
+    );
+  }
+
+  const ip = getClientIp(request);
+  const rateLimit = checkRateLimit(
+    "admin-users-mutate",
+    ip,
+    MUTATION_RATE_LIMIT_MAX,
+    MUTATION_RATE_LIMIT_WINDOW_MS
+  );
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: "Terlalu banyak perubahan dalam waktu singkat. Coba lagi nanti." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rateLimit.retryAfterSeconds) },
+      }
+    );
+  }
+
   const authCheck = await requireSuperAdmin();
   if (!authCheck.ok) return authCheck.response;
 
-  try {
-    const body = (await request.json()) as UpdateUserBody;
-    const targetId = body.id?.trim() ?? "";
+  const parsed = await readBoundedJson<UpdateUserBody>(request, MAX_BODY_BYTES);
+  if (!parsed.ok) {
+    return NextResponse.json(
+      { error: parsed.error },
+      { status: parsed.status }
+    );
+  }
 
-    if (!targetId) {
+  try {
+    const body = parsed.data;
+    const targetId = typeof body.id === "string" ? body.id.trim() : "";
+
+    if (!targetId || !UUID_REGEX.test(targetId)) {
       return NextResponse.json(
-        { error: "ID user wajib disertakan." },
+        { error: "ID user tidak valid." },
         { status: 400 }
       );
     }
 
     const isSelf = targetId === authCheck.userId;
+    const requestedIsActive =
+      typeof body.is_active === "boolean" ? body.is_active : undefined;
+    const requestedRole =
+      typeof body.role === "string" ? body.role.trim() : undefined;
 
-    if (isSelf && body.is_active === false) {
+    if (body.is_active !== undefined && requestedIsActive === undefined) {
+      return NextResponse.json(
+        { error: "Format status aktif tidak valid." },
+        { status: 400 }
+      );
+    }
+
+    if (isSelf && requestedIsActive === false) {
       return NextResponse.json(
         {
           error:
@@ -221,7 +377,7 @@ export async function PATCH(request: Request) {
       );
     }
 
-    if (isSelf && body.role && body.role !== "super_admin") {
+    if (isSelf && requestedRole && requestedRole !== "super_admin") {
       return NextResponse.json(
         {
           error:
@@ -231,30 +387,90 @@ export async function PATCH(request: Request) {
       );
     }
 
-    if (body.role !== undefined && !VALID_ROLES.has(body.role)) {
+    if (requestedRole !== undefined && !VALID_ROLES.has(requestedRole)) {
       return NextResponse.json(
         { error: "Role tidak valid." },
         { status: 400 }
       );
     }
 
-    const newPassword = body.password?.trim() ?? "";
-    if (newPassword && newPassword.length < 6) {
+    const newPassword = typeof body.password === "string" ? body.password : "";
+    if (
+      newPassword.length > 0 &&
+      (newPassword.length < 8 || newPassword.length > 128)
+    ) {
       return NextResponse.json(
-        { error: "Password baru minimal harus 6 karakter." },
+        { error: "Password baru harus terdiri dari 8 hingga 128 karakter." },
         { status: 400 }
       );
     }
 
-    const newEmail = body.email?.trim().toLowerCase();
-    const newFullName =
-      body.full_name !== undefined ? body.full_name.trim() : undefined;
+    const newEmail =
+      typeof body.email === "string" && body.email.trim().length > 0
+        ? body.email.trim().toLowerCase()
+        : undefined;
+    if (newEmail && (newEmail.length > 254 || !EMAIL_REGEX.test(newEmail))) {
+      return NextResponse.json(
+        { error: "Format alamat email tidak valid." },
+        { status: 400 }
+      );
+    }
 
-    // 1. Update Supabase Auth if email, password, or metadata changed
+    const newFullName =
+      typeof body.full_name === "string" ? body.full_name.trim() : undefined;
+    if (
+      newFullName !== undefined &&
+      (newFullName.length === 0 || newFullName.length > 120)
+    ) {
+      return NextResponse.json(
+        { error: "Nama lengkap wajib diisi (maksimal 120 karakter)." },
+        { status: 400 }
+      );
+    }
+
+    const adminClient = createAdminClient();
+
+    // Prevent removing/deactivating the last remaining active Super Admin
+    const wouldLoseSuperAdmin =
+      requestedIsActive === false ||
+      (requestedRole !== undefined && requestedRole !== "super_admin");
+
+    if (wouldLoseSuperAdmin) {
+      const { data: targetProfile } = await adminClient
+        .from("profiles")
+        .select("role, is_active")
+        .eq("id", targetId)
+        .maybeSingle();
+
+      if (
+        targetProfile?.role === "super_admin" &&
+        targetProfile?.is_active === true
+      ) {
+        const { count: otherSuperAdmins } = await adminClient
+          .from("profiles")
+          .select("id", { count: "exact", head: true })
+          .eq("role", "super_admin")
+          .eq("is_active", true)
+          .neq("id", targetId);
+
+        if ((otherSuperAdmins ?? 0) < 1) {
+          return NextResponse.json(
+            {
+              error:
+                "Minimal harus tersisa satu akun Super Admin aktif di sistem.",
+            },
+            { status: 400 }
+          );
+        }
+      }
+    }
+
+    // 1. Update Supabase Auth (including ban_duration sync for is_active)
     const authUpdates: {
       email?: string;
       password?: string;
       email_confirm?: boolean;
+      ban_duration?: string;
       user_metadata?: Record<string, unknown>;
     } = {};
 
@@ -265,22 +481,34 @@ export async function PATCH(request: Request) {
     if (newPassword) {
       authUpdates.password = newPassword;
     }
-    if (newFullName !== undefined || body.role !== undefined) {
+    if (requestedIsActive !== undefined) {
+      authUpdates.ban_duration = requestedIsActive
+        ? "none"
+        : BAN_DURATION_INACTIVE;
+    }
+    if (newFullName !== undefined || requestedRole !== undefined) {
       authUpdates.user_metadata = {
         ...(newFullName !== undefined ? { full_name: newFullName } : {}),
-        ...(body.role !== undefined ? { role: body.role } : {}),
+        ...(requestedRole !== undefined ? { role: requestedRole } : {}),
       };
     }
-
-    const adminClient = createAdminClient();
 
     if (Object.keys(authUpdates).length > 0) {
       const { error: authUpdateError } =
         await adminClient.auth.admin.updateUserById(targetId, authUpdates);
 
       if (authUpdateError) {
+        console.error(
+          "PATCH /api/admin/users auth.updateUserById error:",
+          authUpdateError.message
+        );
         return NextResponse.json(
-          { error: authUpdateError.message },
+          {
+            error: formatAdminError(
+              authUpdateError,
+              "Gagal memperbarui kredensial akun."
+            ),
+          },
           { status: 400 }
         );
       }
@@ -290,8 +518,10 @@ export async function PATCH(request: Request) {
     const profileUpdates: Record<string, unknown> = {};
     if (newFullName !== undefined) profileUpdates.full_name = newFullName;
     if (newEmail) profileUpdates.email = newEmail;
-    if (body.role !== undefined) profileUpdates.role = body.role;
-    if (body.is_active !== undefined) profileUpdates.is_active = body.is_active;
+    if (requestedRole !== undefined) profileUpdates.role = requestedRole;
+    if (requestedIsActive !== undefined) {
+      profileUpdates.is_active = requestedIsActive;
+    }
 
     if (Object.keys(profileUpdates).length === 0) {
       return NextResponse.json({ updated: true });
@@ -318,18 +548,27 @@ export async function PATCH(request: Request) {
       .single();
 
     if (adminUpdateError) {
+      console.error(
+        "PATCH /api/admin/users profile update error:",
+        adminUpdateError.message
+      );
       return NextResponse.json(
-        { error: adminUpdateError.message },
+        {
+          error: formatAdminError(
+            adminUpdateError,
+            "Gagal memperbarui profil user."
+          ),
+        },
         { status: 400 }
       );
     }
 
     return NextResponse.json({ user: updatedByAdmin });
   } catch (err) {
-    const message =
-      err instanceof Error
-        ? err.message
-        : "Terjadi kesalahan saat memperbarui user.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("PATCH /api/admin/users unexpected error:", err);
+    return NextResponse.json(
+      { error: "Terjadi kesalahan saat memperbarui user." },
+      { status: 500 }
+    );
   }
 }

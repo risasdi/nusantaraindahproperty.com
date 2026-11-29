@@ -53,7 +53,8 @@ export default async function AdminLeadsPage({
   let query = supabase
     .from("leads")
     .select(ADMIN_LEAD_COLUMNS)
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .limit(500);
 
   if (permissions.ownLeadsOnly) {
     query = query.eq("assigned_to", profile.id);

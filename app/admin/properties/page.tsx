@@ -53,7 +53,8 @@ export default async function AdminPropertiesPage({
   const { data, error } = await supabase
     .from("properties")
     .select(ADMIN_PROPERTY_COLUMNS)
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .limit(200);
 
   return (
     <AdminDashboard

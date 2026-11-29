@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  formatAdminError,
   formatNotificationBadge,
   type DbLead,
 } from "@/lib/admin-constants";
@@ -77,7 +78,7 @@ export default function AdminNotificationsPanel({
   const { permissions, globalSearch } = useAdminActions();
   const [leads, setLeads] = useState<DbLead[]>(initialLeads);
   const [activeTab, setActiveTab] = useState<"unread" | "all">("unread");
-  const [markingId, setMarkingId] = useState<string | null>(null);
+  const [markingIds, setMarkingIds] = useState<Set<string>>(() => new Set());
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     message: string;
@@ -85,7 +86,7 @@ export default function AdminNotificationsPanel({
     initialError
       ? {
           type: "error",
-          message: `Gagal memuat notifikasi dari Supabase: ${initialError}`,
+          message: "Gagal memuat notifikasi dari Supabase. Silakan muat ulang halaman.",
         }
       : null
   );
@@ -109,9 +110,19 @@ export default function AdminNotificationsPanel({
   });
 
   const handleMarkContacted = async (lead: DbLead) => {
-    if (!permissions.canUpdateLeads || lead.status !== "Baru") return;
+    if (
+      !permissions.canUpdateLeads ||
+      lead.status !== "Baru" ||
+      markingIds.has(lead.id)
+    ) {
+      return;
+    }
 
-    setMarkingId(lead.id);
+    setMarkingIds((prev) => {
+      const next = new Set(prev);
+      next.add(lead.id);
+      return next;
+    });
     setLeads((prev) =>
       prev.map((item) =>
         item.id === lead.id ? { ...item, status: "Dihubungi" } : item
@@ -138,13 +149,16 @@ export default function AdminNotificationsPanel({
           item.id === lead.id ? { ...item, status: "Baru" } : item
         )
       );
-      const msg =
-        err && typeof err === "object" && "message" in err
-          ? String((err as { message: string }).message)
-          : "Gagal memperbarui status notifikasi.";
-      setFeedback({ type: "error", message: msg });
+      setFeedback({
+        type: "error",
+        message: formatAdminError(err, "Gagal memperbarui status notifikasi."),
+      });
     } finally {
-      setMarkingId(null);
+      setMarkingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(lead.id);
+        return next;
+      });
     }
   };
 
@@ -326,7 +340,7 @@ export default function AdminNotificationsPanel({
           <ul className="divide-y divide-[var(--adm-border)]">
             {visibleItems.map((lead) => {
               const isNew = lead.status === "Baru";
-              const isMarking = markingId === lead.id;
+              const isMarking = markingIds.has(lead.id);
 
               return (
                 <li

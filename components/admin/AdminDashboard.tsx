@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
   type ChangeEvent,
   type FormEvent,
@@ -10,12 +11,54 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { PropertyStatusFilter } from "@/lib/admin-constants";
+import {
+  extractPropertyStoragePath,
+  formatAdminError,
+  isValidAdminImageUrl,
+  type PropertyStatusFilter,
+} from "@/lib/admin-constants";
 import { formatRupiah, formatThousands } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
 import type { DbProperty } from "@/lib/properties";
 import { useAdminActions } from "./AdminShell";
 import AdminModalPortal from "./AdminModalPortal";
+
+const ALLOWED_IMAGE_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/avif",
+]);
+
+const ALLOWED_IMAGE_EXTENSIONS = new Set([
+  "jpg",
+  "jpeg",
+  "png",
+  "webp",
+  "avif",
+]);
+
+const MAX_IMAGE_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_PROPERTY_PRICE = 100_000_000_000; // Rp 100 Miliar
+const VALID_PROPERTY_STATUSES = new Set(["DIJUAL", "TERJUAL"]);
+
+async function removeStoragePathsBestEffort(urls: string[]): Promise<void> {
+  const paths = Array.from(
+    new Set(
+      urls
+        .map((url) => extractPropertyStoragePath(url))
+        .filter((p): p is string => Boolean(p))
+    )
+  );
+  if (paths.length === 0) return;
+
+  try {
+    const supabase = createClient();
+    await supabase.storage.from("property-images").remove(paths);
+  } catch {
+    // Best-effort orphan cleanup; never block user workflow
+  }
+}
 import {
   BuildingIcon,
   CheckCircleIcon,
@@ -189,8 +232,8 @@ export default function AdminDashboard({
   const [statusFilter, setStatusFilter] =
     useState<StatusFilter>(initialStatusFilter);
   const [areaFilter, setAreaFilter] = useState<string>("all");
-  const [togglingFeaturedId, setTogglingFeaturedId] = useState<string | null>(
-    null
+  const [togglingFeaturedIds, setTogglingFeaturedIds] = useState<Set<string>>(
+    () => new Set()
   );
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
@@ -199,10 +242,14 @@ export default function AdminDashboard({
     initialError
       ? {
           type: "error",
-          message: `Gagal memuat data dari Supabase: ${initialError}. Pastikan script supabase/seed.sql (GRANT & RLS policy) sudah dijalankan.`,
+          message:
+            "Gagal memuat data properti dari Supabase. Pastikan migrasi RLS di supabase/migrations/ sudah dijalankan.",
         }
       : null
   );
+
+  // Track newly uploaded bucket URLs in the active modal session so cancelling removes orphans
+  const sessionUploadedUrlsRef = useRef<string[]>([]);
 
   // Modal state (supports direct ?edit=<id> or ?new=1 without effect setState)
   const [isModalOpen, setIsModalOpen] = useState(
@@ -226,6 +273,7 @@ export default function AdminDashboard({
 
   const openCreateModal = useCallback(() => {
     if (!canManageProperties) return;
+    sessionUploadedUrlsRef.current = [];
     setEditingProperty(null);
     setSlugTouched(false);
     setForm(EMPTY_FORM);
@@ -236,6 +284,11 @@ export default function AdminDashboard({
 
   const closeModal = useCallback(() => {
     if (saving || uploadingImages) return;
+    const unsavedUploads = [...sessionUploadedUrlsRef.current];
+    sessionUploadedUrlsRef.current = [];
+    if (unsavedUploads.length > 0) {
+      void removeStoragePathsBestEffort(unsavedUploads);
+    }
     setIsModalOpen(false);
     setEditingProperty(null);
     setFormError(null);
@@ -281,7 +334,10 @@ export default function AdminDashboard({
       .order("created_at", { ascending: false });
 
     if (error) {
-      setFeedback({ type: "error", message: error.message });
+      setFeedback({
+        type: "error",
+        message: formatAdminError(error, "Gagal memuat ulang daftar properti."),
+      });
       return;
     }
 
@@ -291,6 +347,7 @@ export default function AdminDashboard({
 
   const openEditModal = (property: DbProperty) => {
     if (!canManageProperties) return;
+    sessionUploadedUrlsRef.current = [];
     setEditingProperty(property);
     setSlugTouched(true);
     setForm(propertyToForm(property));
@@ -308,7 +365,7 @@ export default function AdminDashboard({
   };
 
   const handlePriceChange = (value: string) => {
-    const digits = value.replace(/[^0-9]/g, "");
+    const digits = value.replace(/[^0-9]/g, "").slice(0, 12);
     setForm((prev) => ({
       ...prev,
       price: digits ? formatThousands(digits) : "",
@@ -316,8 +373,12 @@ export default function AdminDashboard({
   };
 
   const handleToggleFeatured = async (property: DbProperty) => {
-    if (!canManageProperties) return;
-    setTogglingFeaturedId(property.id);
+    if (!canManageProperties || togglingFeaturedIds.has(property.id)) return;
+    setTogglingFeaturedIds((prev) => {
+      const next = new Set(prev);
+      next.add(property.id);
+      return next;
+    });
     const nextValue = !property.is_featured;
 
     try {
@@ -336,13 +397,16 @@ export default function AdminDashboard({
       );
       router.refresh();
     } catch (err) {
-      const msg =
-        err && typeof err === "object" && "message" in err
-          ? String((err as { message: string }).message)
-          : "Gagal mengubah status unggulan.";
-      setFeedback({ type: "error", message: msg });
+      setFeedback({
+        type: "error",
+        message: formatAdminError(err, "Gagal mengubah status unggulan."),
+      });
     } finally {
-      setTogglingFeaturedId(null);
+      setTogglingFeaturedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(property.id);
+        return next;
+      });
     }
   };
 
@@ -350,15 +414,40 @@ export default function AdminDashboard({
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
+    const selectedFiles = Array.from(files);
+
+    // Pre-validate every file BEFORE uploading (strict whitelist + 5 MB cap, rejects SVG/HTML)
+    for (const file of selectedFiles) {
+      const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+      if (
+        !ALLOWED_IMAGE_MIME_TYPES.has(file.type) ||
+        !ALLOWED_IMAGE_EXTENSIONS.has(ext)
+      ) {
+        setFormError(
+          `Format file "${file.name}" tidak didukung. Gunakan hanya JPG, PNG, WebP, atau AVIF.`
+        );
+        e.target.value = "";
+        return;
+      }
+
+      if (file.size <= 0 || file.size > MAX_IMAGE_FILE_BYTES) {
+        setFormError(
+          `Ukuran file "${file.name}" melebihi batas maksimal 5 MB.`
+        );
+        e.target.value = "";
+        return;
+      }
+    }
+
     setUploadingImages(true);
     setFormError(null);
 
     try {
       const supabase = createClient();
       const uploadedUrls: string[] = [];
-      const baseSlug = slugify(form.slug || form.title || "property");
+      const baseSlug = slugify(form.slug || form.title || "property") || "property";
 
-      for (const file of Array.from(files)) {
+      for (const file of selectedFiles) {
         const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
         const safeName = file.name
           .replace(/\.[^.]+$/, "")
@@ -367,17 +456,23 @@ export default function AdminDashboard({
           .slice(0, 40);
         const filePath = `${baseSlug}/${Date.now()}-${Math.random()
           .toString(36)
-          .slice(2, 7)}-${safeName}.${ext}`;
+          .slice(2, 7)}-${safeName || "img"}.${ext}`;
 
         const { error: uploadError } = await supabase.storage
           .from("property-images")
           .upload(filePath, file, {
             cacheControl: "3600",
+            contentType: file.type,
             upsert: false,
           });
 
         if (uploadError) {
-          throw new Error(`Upload "${file.name}" gagal: ${uploadError.message}`);
+          throw new Error(
+            formatAdminError(
+              uploadError,
+              `Gagal mengunggah "${file.name}". Pastikan format gambar valid & maksimal 5 MB.`
+            )
+          );
         }
 
         const { data: publicUrlData } = supabase.storage
@@ -390,6 +485,10 @@ export default function AdminDashboard({
       }
 
       if (uploadedUrls.length > 0) {
+        sessionUploadedUrlsRef.current = [
+          ...sessionUploadedUrlsRef.current,
+          ...uploadedUrls,
+        ];
         setForm((prev) => ({
           ...prev,
           images: [...prev.images, ...uploadedUrls],
@@ -410,6 +509,13 @@ export default function AdminDashboard({
   const handleAddManualImage = () => {
     const trimmed = manualImageUrl.trim();
     if (!trimmed) return;
+    if (!isValidAdminImageUrl(trimmed)) {
+      setFormError(
+        "URL gambar tidak valid. Gunakan path lokal (/images/...) atau URL publik Supabase Storage."
+      );
+      return;
+    }
+    setFormError(null);
     setForm((prev) => ({
       ...prev,
       images: [...prev.images, trimmed],
@@ -439,40 +545,86 @@ export default function AdminDashboard({
     if (!canManageProperties) return;
     setFormError(null);
 
+    const cleanTitle = form.title.trim();
     const cleanSlug = slugify(form.slug);
+    const cleanLocation = form.location.trim();
     const numericPrice = Number(form.price.replace(/[^0-9]/g, ""));
+    const normalizedStatus = form.status.trim().toUpperCase();
 
-    if (!form.title.trim() || !cleanSlug || !form.location.trim()) {
+    if (!cleanTitle || !cleanSlug || !cleanLocation) {
       setFormError("Judul, slug, dan lokasi wajib diisi.");
       return;
     }
 
-    if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
-      setFormError("Harga properti harus berupa angka lebih dari 0.");
+    if (cleanTitle.length > 180 || cleanSlug.length > 180 || cleanLocation.length > 200) {
+      setFormError("Judul/slug maksimal 180 karakter dan lokasi maksimal 200 karakter.");
+      return;
+    }
+
+    if (
+      !Number.isFinite(numericPrice) ||
+      numericPrice <= 0 ||
+      numericPrice > MAX_PROPERTY_PRICE
+    ) {
+      setFormError(
+        "Harga properti harus antara Rp 1 hingga Rp 100.000.000.000."
+      );
+      return;
+    }
+
+    if (!VALID_PROPERTY_STATUSES.has(normalizedStatus)) {
+      setFormError("Status properti harus DIJUAL atau TERJUAL.");
+      return;
+    }
+
+    if (form.description.trim().length > 5000) {
+      setFormError("Deskripsi properti maksimal 5.000 karakter.");
+      return;
+    }
+
+    const sanitizedImages = form.images.filter((url) =>
+      isValidAdminImageUrl(url)
+    );
+    if (sanitizedImages.length !== form.images.length) {
+      setFormError(
+        "Terdapat URL gambar yang tidak valid. Hapus URL eksternal yang tidak terdaftar terlebih dahulu."
+      );
       return;
     }
 
     const features = form.featuresText
       .split("\n")
       .map((line) => line.trim())
-      .filter(Boolean);
+      .filter(Boolean)
+      .slice(0, 40);
 
     const payload = {
       slug: cleanSlug,
-      title: form.title.trim(),
-      location: form.location.trim(),
+      title: cleanTitle,
+      location: cleanLocation,
       price: numericPrice,
-      type: form.type.trim() || "Rumah",
-      status: form.status.trim() || "DIJUAL",
-      bedrooms: Math.max(0, parseInt(form.bedrooms, 10) || 0),
-      bathrooms: Math.max(0, parseInt(form.bathrooms, 10) || 0),
-      land_area: Math.max(0, parseInt(form.land_area, 10) || 0),
-      building_area: Math.max(0, parseInt(form.building_area, 10) || 0),
+      type: form.type.trim().slice(0, 80) || "Rumah",
+      status: normalizedStatus,
+      bedrooms: Math.min(50, Math.max(0, parseInt(form.bedrooms, 10) || 0)),
+      bathrooms: Math.min(50, Math.max(0, parseInt(form.bathrooms, 10) || 0)),
+      land_area: Math.min(100_000, Math.max(0, parseInt(form.land_area, 10) || 0)),
+      building_area: Math.min(
+        100_000,
+        Math.max(0, parseInt(form.building_area, 10) || 0)
+      ),
       description: form.description.trim() || null,
       features,
-      images: form.images,
+      images: sanitizedImages,
       is_featured: form.is_featured,
     };
+
+    // Determine any bucket images dropped during this edit/create session for post-save cleanup
+    const originalImages = editingProperty?.images ?? [];
+    const finalImageSet = new Set(sanitizedImages);
+    const candidateOrphans = [
+      ...originalImages,
+      ...sessionUploadedUrlsRef.current,
+    ].filter((url) => !finalImageSet.has(url));
 
     setSaving(true);
 
@@ -502,18 +654,23 @@ export default function AdminDashboard({
         });
       }
 
+      sessionUploadedUrlsRef.current = [];
+      if (candidateOrphans.length > 0) {
+        void removeStoragePathsBestEffort(candidateOrphans);
+      }
+
       setIsModalOpen(false);
       setEditingProperty(null);
       await reloadProperties();
     } catch (err) {
-      const msg =
+      const rawMsg =
         err && typeof err === "object" && "message" in err
           ? String((err as { message: string }).message)
-          : "Gagal menyimpan data properti.";
+          : "";
       setFormError(
-        msg.includes("duplicate key") || msg.includes("23505")
+        rawMsg.includes("duplicate key") || rawMsg.includes("23505")
           ? `Slug "${cleanSlug}" sudah dipakai properti lain. Gunakan slug yang unik.`
-          : msg
+          : formatAdminError(err, "Gagal menyimpan data properti.")
       );
     } finally {
       setSaving(false);
@@ -524,6 +681,8 @@ export default function AdminDashboard({
     if (!deleteTarget || !canManageProperties) return;
     setDeleting(true);
 
+    const imagesToCleanup = deleteTarget.images ?? [];
+
     try {
       const supabase = createClient();
       const { error } = await supabase
@@ -533,6 +692,11 @@ export default function AdminDashboard({
 
       if (error) throw error;
 
+      // Remove only Supabase Storage bucket files (never touches local /images/...)
+      if (imagesToCleanup.length > 0) {
+        void removeStoragePathsBestEffort(imagesToCleanup);
+      }
+
       setFeedback({
         type: "success",
         message: `Properti "${deleteTarget.title}" berhasil dihapus.`,
@@ -540,11 +704,10 @@ export default function AdminDashboard({
       setDeleteTarget(null);
       await reloadProperties();
     } catch (err) {
-      const msg =
-        err && typeof err === "object" && "message" in err
-          ? String((err as { message: string }).message)
-          : "Gagal menghapus properti.";
-      setFeedback({ type: "error", message: msg });
+      setFeedback({
+        type: "error",
+        message: formatAdminError(err, "Gagal menghapus properti."),
+      });
       setDeleteTarget(null);
     } finally {
       setDeleting(false);
@@ -870,7 +1033,7 @@ export default function AdminDashboard({
               const photoCount = property.images?.length ?? 0;
               const isSold =
                 (property.status ?? "").toLowerCase() === "terjual";
-              const isToggling = togglingFeaturedId === property.id;
+              const isToggling = togglingFeaturedIds.has(property.id);
 
               return (
                 <div
@@ -1345,7 +1508,7 @@ export default function AdminDashboard({
                       {uploadingImages ? "Mengunggah..." : "+ Upload Gambar"}
                       <input
                         type="file"
-                        accept="image/*"
+                        accept="image/jpeg,image/png,image/webp,image/avif"
                         multiple
                         disabled={uploadingImages}
                         onChange={handleFileUpload}
@@ -1391,24 +1554,24 @@ export default function AdminDashboard({
                               Sampul
                             </span>
                           )}
-                          <div className="absolute inset-x-0 bottom-0 bg-black/55 p-1.5 flex items-center justify-between gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition">
+                          <div className="absolute inset-x-0 bottom-0 bg-black/75 p-1.5 flex items-center justify-between gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition">
                             {idx > 0 ? (
                               <button
                                 type="button"
                                 onClick={() => handleSetPrimaryImage(idx)}
-                                className="text-[10px] font-bold text-[var(--adm-gold)] hover:underline cursor-pointer"
+                                className="text-[10px] font-bold text-amber-300 hover:underline cursor-pointer"
                               >
                                 Jadikan Sampul
                               </button>
                             ) : (
-                              <span className="text-[10px] text-[var(--adm-text-secondary)]">
+                              <span className="text-[10px] font-semibold text-white/90">
                                 Utama
                               </span>
                             )}
                             <button
                               type="button"
                               onClick={() => handleRemoveImage(idx)}
-                              className="text-[10px] font-bold text-rose-600 hover:text-rose-500 cursor-pointer"
+                              className="text-[10px] font-bold text-rose-300 hover:text-rose-200 cursor-pointer"
                             >
                               Hapus
                             </button>
