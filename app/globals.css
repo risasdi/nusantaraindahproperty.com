@@ -957,6 +957,15 @@ html[data-theme="light"] {
   display: none;
 }
 
+/* Admin full wordmark logo: deepen warm metallic gold in Light Mode for crisp contrast */
+.admin-theme .admin-brand-logo {
+  filter: brightness(0.68) contrast(1.15) saturate(1.12);
+  transition: filter 0.2s ease, opacity 0.2s ease;
+}
+.admin-theme[data-admin-theme="dark"] .admin-brand-logo {
+  filter: none;
+}
+
 /* --- Accessibility: Respect Reduced Motion Preferences --- */
 @media (prefers-reduced-motion: reduce) {
   html {

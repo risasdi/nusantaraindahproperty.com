@@ -116,22 +116,23 @@ export default function AdminLoginForm({
       <div className="w-full max-w-[420px]">
         {/* Main SaaS Auth Card */}
         <div className="rounded-2xl bg-[var(--adm-surface)] border border-[var(--adm-border)] shadow-sm p-7 sm:p-9">
-          {/* Brand Header */}
+          {/* Brand Header (Full wordmark logo matching Navbar & Admin Shell) */}
           <div className="flex flex-col items-center text-center mb-7">
-            <div className="mb-4 p-2 rounded-2xl bg-[var(--adm-surface-subtle)] border border-[#C8A15A]/35 shadow-xs">
+            <Link
+              href="/"
+              aria-label="Nusantara Indah Property"
+              className="mb-5 inline-flex items-center justify-center hover:opacity-85 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--adm-primary)]/30 rounded-lg"
+            >
               <Image
-                src="/images/logo/logo-10.png"
+                src="/images/logo/logo-06.png"
                 alt="Nusantara Indah Property"
-                width={48}
-                height={48}
-                className="rounded-xl"
+                width={4426}
+                height={1327}
+                sizes="180px"
                 priority
+                className="admin-brand-logo h-10 sm:h-11 w-auto object-contain"
               />
-            </div>
-
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-[0.16em] uppercase bg-[#C8A15A]/12 text-[var(--adm-gold)] border border-[#C8A15A]/30 mb-3">
-              Nusantara Indah Property
-            </span>
+            </Link>
 
             <h1 className="font-sans text-xl sm:text-2xl font-bold tracking-tight text-[var(--adm-heading)]">
               Masuk ke Admin Panel

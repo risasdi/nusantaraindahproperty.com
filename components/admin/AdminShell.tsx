@@ -239,31 +239,30 @@ function AdminSidebarNav({
 
   return (
     <div className="flex flex-col h-full bg-[var(--adm-sidebar)] text-[var(--adm-text)] border-r border-[var(--adm-border)] select-none">
-      {/* Brand Header */}
-      <div className="h-16 px-5 flex items-center justify-between border-b border-[var(--adm-border)] shrink-0">
+      {/* Brand Header (Left-aligned with navigation icons below in Desktop Sidebar & Mobile Drawer) */}
+      <div className="h-16 px-5 flex items-center justify-between lg:justify-start gap-2 w-full border-b border-[var(--adm-border)] shrink-0">
         <Link
           href="/admin"
           prefetch={true}
-          className="flex items-center gap-2.5 min-w-0 cursor-pointer"
+          aria-label="Dashboard Nusantara Indah Property"
+          className="inline-flex items-center justify-start min-w-0 cursor-pointer hover:opacity-85 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--adm-primary)]/30 rounded-lg"
           onClick={() => handleNavClick("/admin")}
         >
           <Image
-            src="/images/logo/logo-10.png"
+            src="/images/logo/logo-06.png"
             alt="Nusantara Indah Property"
-            width={30}
-            height={30}
-            className="rounded-lg shrink-0 border border-[#C8A15A]/40"
+            width={4426}
+            height={1327}
+            sizes="170px"
             priority
+            className="admin-brand-logo h-8 sm:h-9 w-auto object-contain"
           />
-          <span className="font-serif text-sm font-bold tracking-[0.16em] text-[var(--adm-heading)] truncate">
-            NUSANTARA
-          </span>
         </Link>
 
         <button
           type="button"
           onClick={onCloseMobile}
-          className="lg:hidden p-1.5 rounded-xl text-[var(--adm-text-muted)] hover:text-[var(--adm-text)] hover:bg-[var(--adm-surface-hover)] transition-colors cursor-pointer"
+          className="lg:hidden p-1.5 -mr-1.5 rounded-xl text-[var(--adm-text-muted)] hover:text-[var(--adm-text)] hover:bg-[var(--adm-surface-hover)] transition-colors cursor-pointer shrink-0"
           aria-label="Tutup menu sidebar"
         >
           <CloseIcon className="w-5 h-5" />
@@ -845,8 +844,8 @@ export default function AdminShell({
         <div className="relative z-0 lg:pl-60 flex flex-col min-h-screen">
           {/* Aligned Top Bar (h-16, px-4 sm:px-6, uniform h-10 rounded-xl controls) */}
           <header className="sticky top-0 z-30 h-16 bg-[var(--adm-surface)]/95 backdrop-blur-sm border-b border-[var(--adm-border)] px-4 sm:px-6 flex items-center justify-between gap-3 sm:gap-4">
-            {/* Left: Hamburger + Quick Search Input */}
-            <div className="flex items-center gap-2.5 flex-1 max-w-md min-w-0">
+            {/* Left: Hamburger + Mobile Brand Logo + Quick Search Input */}
+            <div className="flex items-center gap-2.5 flex-1 max-w-lg min-w-0">
               <button
                 type="button"
                 onClick={() => setSidebarOpen(true)}
@@ -856,9 +855,26 @@ export default function AdminShell({
                 <MenuIcon className="w-5 h-5" />
               </button>
 
+              <Link
+                href="/admin"
+                prefetch={true}
+                aria-label="Dashboard Nusantara Indah Property"
+                className="lg:hidden inline-flex items-center shrink-0 hover:opacity-85 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--adm-primary)]/30 rounded-lg"
+              >
+                <Image
+                  src="/images/logo/logo-06.png"
+                  alt="Nusantara Indah Property"
+                  width={4426}
+                  height={1327}
+                  sizes="140px"
+                  priority
+                  className="admin-brand-logo h-7 sm:h-8 w-auto object-contain"
+                />
+              </Link>
+
               <form
                 onSubmit={handleGlobalSearchSubmit}
-                className="relative flex-1 min-w-0"
+                className="relative hidden sm:block flex-1 min-w-0 max-w-md"
                 role="search"
                 aria-label="Pencarian cepat admin"
               >
